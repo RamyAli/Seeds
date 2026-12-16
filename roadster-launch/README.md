@@ -2,6 +2,8 @@
 
 **3D launch show:** open [`launch-3d.html`](launch-3d.html). The full launch runs in a white diorama city (C-ramp and truss tower, grandstand, pavilion with a live screen, floodlights, parking, trees, ring roads, glass decor and location pins) using the 3D Roadster and the same physics as `simulation.html`. Cameras: Director (a framed shot per phase), Chase, or Free orbit. **Free Drive** turns it into a game: hold W (or ↑) to drive, S (or ↓) to brake and reverse, R to reset. Keep your speed on the wall or you slide back; reach the lip and the car flies, rolls, brakes on its thrusters and lands, then you can drive it down the runway. On touch screens use the on-screen W, S and R buttons.
 
+**Road challenge:** after the landing, Free Drive continues onto a three-lane road. W/S set the speed and A/D (or ←/→) change lanes. Overtake the cars, buses and trucks; red Tesla coins are worth 50 points and green coins repair 35% damage. A crash adds 25% damage (40% for a bus or truck); a damaged car loses top speed, darkens and smokes, and at 100% it is wrecked. Score is metres driven plus coins, and the best score is kept in the browser. Traffic gets denser the further you go.
+
 ![3D launch show](previews/launch3d-overview.png)
 
 **3D model:** open [`roadster-3d.html`](roadster-3d.html) for an interactive 3D Roadster built from the official photos (studio white or night lighting, sensor rings, turntable, view presets). **Download .glb** exports the model for Blender, Unity or three.js.

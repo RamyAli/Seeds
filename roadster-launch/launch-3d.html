@@ -26,12 +26,40 @@
   .thr svg { color:#b8c4d8; flex:none; }
   .thr circle { fill:var(--accent); transform-box:fill-box; transform-origin:center; transition:opacity .1s; }
   .thr small { color:#a3adc0; letter-spacing:.04em; }
+  .game { left:50%; top:20px; transform:translateX(-50%); display:flex; gap:22px; align-items:center;
+    background:var(--panel); backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:14px; padding:10px 18px;
+    box-shadow:0 10px 30px rgba(40,70,140,.08); font-size:11px; }
+  .game[hidden], .toast[hidden], .over[hidden] { display:none; }
+  .game > div { display:flex; flex-direction:column; gap:3px; }
+  .game span { color:var(--mute); letter-spacing:.12em; text-transform:uppercase; font-size:10px; }
+  .game b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; display:flex; align-items:center; gap:6px; }
+  .game em { font-style:normal; font-variant-numeric:tabular-nums; }
+  .game .coin { width:16px; height:16px; border-radius:50%; background:#e31937; box-shadow:inset 0 0 0 2px rgba(255,255,255,.5); }
+  .game .dmg { min-width:130px; }
+  .game .track { height:8px; border-radius:99px; background:#e3e8f1; overflow:hidden; }
+  .game .fill { height:100%; width:0; border-radius:99px; background:#22b36b; transition:width .25s, background .25s; }
+  .pop { animation:pop .35s ease-out; }
+  @keyframes pop { 40% { transform:scale(1.35); } }
+  .toast { left:50%; top:92px; transform:translateX(-50%); background:rgba(44,52,67,.88); color:#fff; font-size:13px;
+    padding:9px 16px; border-radius:10px; pointer-events:none; max-width:calc(100% - 32px); text-align:center; }
+  .flash { inset:0; pointer-events:none; opacity:0; box-shadow:inset 0 0 160px 40px rgba(229,72,77,.55); }
+  .flash.on { animation:flash .6s ease-out; }
+  @keyframes flash { 0% { opacity:1; } 100% { opacity:0; } }
+  .over { inset:0; display:grid; place-items:center; background:rgba(238,243,250,.55); backdrop-filter:blur(3px); }
+  .over .card { background:#fff; border:1px solid var(--line); border-radius:18px; padding:26px 32px; text-align:center;
+    box-shadow:0 20px 60px rgba(40,70,140,.18); max-width:calc(100% - 32px); }
+  .over h2 { margin:0; font-size:13px; letter-spacing:.3em; text-transform:uppercase; color:#e5484d; }
+  .over .big { margin:10px 0 2px; font-size:52px; font-weight:300; font-variant-numeric:tabular-nums; }
+  .over .sub { margin:0 0 18px; color:var(--mute); font-size:12px; }
+  .over .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   .count { left:50%; top:40%; transform:translate(-50%,-50%); font-size:110px; font-weight:200; color:var(--accent);
     pointer-events:none; text-shadow:0 6px 30px rgba(47,107,255,.25); }
   .bar { left:50%; bottom:20px; transform:translateX(-50%); width:min(980px, calc(100% - 24px));
     background:var(--panel); backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:16px;
     padding:10px 12px; box-shadow:0 10px 30px rgba(40,70,140,.08); }
   .steps { display:flex; gap:4px; margin-bottom:8px; flex-wrap:wrap; }
+  .steps[hidden] { display:none; }
   .steps span { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:#9aa5bb; padding:4px 8px;
     border-radius:999px; cursor:pointer; }
   .steps span.on { color:#fff; background:var(--accent); }
@@ -89,6 +117,21 @@
   </div>
 </div>
 <div class="ui count" id="count"></div>
+<div class="ui game" id="game" hidden>
+  <div><span>Score</span><b id="gScore">0</b></div>
+  <div><span>Tesla coins</span><b><i class="coin"></i><em id="gCoins">0</em></b></div>
+  <div class="dmg"><span>Damage <em id="gDamage">0%</em></span><div class="track"><div class="fill" id="gBar"></div></div></div>
+</div>
+<div class="ui toast" id="toast" hidden></div>
+<div class="ui flash" id="flash"></div>
+<div class="ui over" id="over" hidden>
+  <div class="card">
+    <h2>Wrecked</h2>
+    <p class="big" id="overScore">0</p>
+    <p class="sub"><span id="overDist">0 m</span> · <span id="overCoins">0</span> Tesla coins · <span id="overBest"></span></p>
+    <div class="row"><button id="overAgain" class="primary">Drive again</button><button id="overShow">Back to the show</button></div>
+  </div>
+</div>
 <div class="ui bar">
   <div class="steps" id="steps"></div>
   <div class="ctrl">
@@ -107,8 +150,10 @@
   <div class="pad" id="pad" hidden>
     <button class="key" id="kS" aria-label="Brake and reverse"><b>S</b> Back</button>
     <button class="key" id="kW" aria-label="Drive forward"><b>W</b> Forward</button>
+    <button class="key" id="kA" aria-label="Change lane left"><b>A</b> Left</button>
+    <button class="key" id="kD" aria-label="Change lane right"><b>D</b> Right</button>
     <button class="key" id="kR" aria-label="Reset to the start"><b>R</b> Reset</button>
-    <span class="hint">Hold <b>W</b> to drive up the ramp. Keep your speed on the wall or you will slide back. Reach the lip to fly.</span>
+    <span class="hint" id="hint">Hold <b>W</b> to drive up the ramp. Keep your speed on the wall or you will slide back. Reach the lip to fly.</span>
   </div>
 </div>
 <script type="module">
@@ -791,11 +836,11 @@ function poseCar(st, dt) {
   const right = st.f.clone().cross(st.up).normalize();
   basis.makeBasis(st.f, st.up, right);
   car.quaternion.setFromRotationMatrix(basis); car.position.copy(st.c);
-  const rolling = st.deck || st.phase === T.length - 1;
+  const rolling = st.deck || st.road || st.phase === T.length - 1;
   const spin = rolling ? st.v * dt / 0.36 : 0;
   wheels.forEach((w, i) => w.rotateY(i % 2 ? spin : -spin));
   const grounded = st.c.y < .3 && st.up.y > .9;
-  ring.visible = grounded;
+  ring.visible = grounded && !st.road;
   ring.position.set(st.C.x, .02, st.C.z);
   ring.scale.setScalar(1 + .08*Math.sin(performance.now() / 180));
 }
@@ -936,8 +981,12 @@ function chaseShot(st) {
 }
 let camMode = 'director';
 function updateCamera(st, dt, snap) {
+  // on the road, shift the frame up so the car sits above the control bar while the road ahead stays in view
+  const onRoad = DRIVE.on && DRIVE.mode === 'road' && camMode !== 'free';
+  if (onRoad) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * .16, innerWidth, innerHeight);
+  else if (camera.view?.enabled) camera.clearViewOffset();
   if (camMode === 'free') { controls.update(); return; }
-  const [pos, tgt] = camMode === 'chase' ? chaseShot(st) : directorShot(st);
+  const [pos, tgt] = onRoad ? roadShot(st) : camMode === 'chase' ? chaseShot(st) : directorShot(st);
   const k = snap ? 1 : 1 - Math.exp(-dt * 2.4);
   camera.position.lerp(pos, k); look.lerp(tgt, k); camera.lookAt(look);
 }
@@ -963,7 +1012,7 @@ $('scrub').oninput = e => { t = parseFloat(e.target.value); snap = true; };
 addEventListener('keydown', e => {
   if (DRIVE.on) {
     const k = KEYMAP[e.code];
-    if (k) { e.preventDefault(); keys.add(k); }
+    if (k) { e.preventDefault(); if (k === 'W' || k === 'S') keys.add(k); else if (!e.repeat) steer(k); }
     if (e.code === 'KeyR') driveReset();
   } else if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
 });
@@ -973,21 +1022,24 @@ addEventListener('blur', () => keys.clear());
 // The car moves along the same path as the show: flat runway, then the deck (held on by its suction fans, so
 // gravity only acts along the deck). W drives, S brakes and then reverses. At the lip the real flight plays
 // out (roll, thruster braking, landing), then the car can be driven along the runway.
-const KEYMAP = { KeyW: 'W', ArrowUp: 'W', KeyS: 'S', ArrowDown: 'S' };
+const KEYMAP = { KeyW: 'W', ArrowUp: 'W', KeyS: 'S', ArrowDown: 'S', KeyA: 'A', ArrowLeft: 'A', KeyD: 'D', ArrowRight: 'D' };
 const keys = new Set();
+const HINT_RAMP = 'Hold <b>W</b> to drive up the ramp. Keep your speed on the wall or you will slide back. Reach the lip to fly.';
+const HINT_ROAD = '<b>W</b> faster, <b>S</b> brake, <b>A</b> / <b>D</b> change lanes. Red coins +50, green coins repair 35%.';
 const A_DRIVE = 12, A_BRAKE = 15, V_MAX = 34, S_MIN = -38;
 const DRIVE = { on: false, mode: 'deck', s: -S0, v: 0, vt: 0, gz: 0, gasT: 0 };
 function driveReset() {
   Object.assign(DRIVE, { mode: 'deck', s: -S0, v: 0, vt: 0, gz: 0, gasT: 0 });
   JETS.list = []; CLOUD.list = []; simT = null; snap = true;
+  roadReset(); $('hint').innerHTML = HINT_RAMP;
 }
 function setDrive(on) {
   DRIVE.on = on; keys.clear();
   $('drive').classList.toggle('on', on); $('drive').setAttribute('aria-pressed', String(on));
   $('pad').hidden = !on;
-  for (const id of ['play', 'restart', 'speed', 'scrub', 'time']) $(id).hidden = on;
+  for (const id of ['play', 'restart', 'speed', 'scrub', 'time', 'steps']) $(id).hidden = on;
   if (on) { driveReset(); if (camMode === 'director') setCam('chase'); }
-  else { t = 0; playing = false; JETS.list = []; CLOUD.list = []; simT = null; snap = true; }
+  else { t = 0; playing = false; JETS.list = []; CLOUD.list = []; simT = null; snap = true; roadReset(); }
 }
 $('drive').onclick = () => setDrive(!DRIVE.on);
 for (const [id, k] of [['kW', 'W'], ['kS', 'S']]) {
@@ -997,6 +1049,11 @@ for (const [id, k] of [['kW', 'W'], ['kS', 'S']]) {
   b.addEventListener('pointerdown', down); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, up);
 }
 $('kR').onclick = () => driveReset();
+// lanes as seen from behind the car: A moves left on screen (towards +x), D moves right
+function steer(k) { if (DRIVE.mode !== 'road' || ROAD.over) return; ROAD.lane = clamp(ROAD.lane + (k === 'A' ? 1 : -1), 0, 2); }
+$('kA').onclick = () => steer('A'); $('kD').onclick = () => steer('D');
+$('overAgain').onclick = () => driveReset();
+$('overShow').onclick = () => setDrive(false);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 function throttleAccel(v) {                                    // W pushes forward, S brakes, then reverses
   let a = 0;
@@ -1018,16 +1075,11 @@ function stepDrive(dt) {
     if (DRIVE.s >= RAMP_LEN) { DRIVE.mode = 'air'; DRIVE.vt = VT_EXIT; }
   } else if (DRIVE.mode === 'air') {
     DRIVE.vt += dt;
-    if (DRIVE.vt >= VT_LAND + .3) { DRIVE.mode = 'ground'; DRIVE.gz = poseAt(VT_LAND + .3).c.z; DRIVE.v = 0; }
-  } else {                                                     // after landing, facing down the runway
-    let a = throttleAccel(DRIVE.v);
-    if (!keys.size) a -= Math.sign(DRIVE.v) * 2.5;
-    const v0 = DRIVE.v;
-    DRIVE.v = clamp(DRIVE.v + a*dt, -12, V_MAX);
-    if (!keys.size && Math.sign(v0) !== Math.sign(DRIVE.v)) DRIVE.v = 0;
-    DRIVE.gz += DRIVE.v * dt;
-    if (DRIVE.gz > 42 || DRIVE.gz < 6) { DRIVE.gz = clamp(DRIVE.gz, 6, 42); DRIVE.v = 0; }
-  }
+    if (DRIVE.vt >= VT_LAND + .3) {                            // landed: the road challenge starts
+      DRIVE.mode = 'road'; DRIVE.gz = poseAt(VT_LAND + .3).c.z; DRIVE.v = 0;
+      roadStart(DRIVE.gz); $('hint').innerHTML = HINT_ROAD;
+    }
+  } else stepRoad(dt);
 }
 function driveState() {
   const none = { corner: 0, side: 0, counter: 0, brake: 0 };
@@ -1047,16 +1099,272 @@ function driveState() {
   } else if (DRIVE.mode === 'air') {
     st = state(DRIVE.vt - VT0);
   } else {
-    const c = new THREE.Vector3(3, 0, DRIVE.gz), up = new THREE.Vector3(0, 1, 0), f = F_FLAT.clone();
-    st = { c, f, up, C: c.clone().addScaledVector(up, BODY_C), t: 0, phase: T.length - 1, name: 'Free drive',
+    const c = new THREE.Vector3(ROAD.x, 0, DRIVE.gz), up = new THREE.Vector3(0, 1, 0);
+    const f = new THREE.Vector3(Math.sin(ROAD.yaw), 0, Math.cos(ROAD.yaw));
+    st = { c, f, up, C: c.clone().addScaledVector(up, BODY_C), t: 0, phase: -1, road: true, name: ROAD.over ? 'Wrecked' : 'Road challenge',
       v: DRIVE.v, vel: f.clone().multiplyScalar(DRIVE.v), altFt: 0, g: 1, thr: none, throttle: 0, attLbl: 'Pitch', att: 0 };
   }
   return st;
 }
+// ================================================================== Road challenge (after the landing)
+// Three lanes continue from the runway. W/S set the speed, A/D change lanes. Overtake the traffic, collect
+// Tesla coins (+50) and repair coins (fix 35% damage). Hitting a vehicle damages the car: it loses top speed,
+// darkens and smokes, and at 100% it is wrecked. Score = metres driven + coins.
+const LANES = [0, 3, 6], ROAD_X = [-1.6, 7.6], TILE = 40, N_TILES = 8, ROAD_Z0 = 44;
+const ROAD = { z0: 0, x: 3, lane: 1, yaw: 0, damage: 0, coins: 0, score: 0, invuln: 0, shake: 0, over: false,
+  nextRow: 0, best: 0, started: false };
+try { ROAD.best = +localStorage.getItem('roadster.best') || 0; } catch (e) {}
+const roadGroup = new THREE.Group(); roadGroup.visible = false; scene.add(roadGroup);
+
+// ground beyond the diorama, following the car
+const farGround = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ color: C.clay2, roughness: .95 }));
+farGround.rotation.x = -Math.PI / 2; farGround.position.y = GY - .03; farGround.receiveShadow = true; roadGroup.add(farGround);
+
+// road tiles, recycled ahead of the car
+const tileGeo = {
+  asphalt: new THREE.BoxGeometry(ROAD_X[1] - ROAD_X[0], -GY, TILE),
+  shoulder: new THREE.BoxGeometry(2.6, .06, TILE),
+  dash: new THREE.BoxGeometry(.16, .02, 3),
+  edge: new THREE.BoxGeometry(.14, .03, TILE),
+  canopy: new THREE.SphereGeometry(1.25, 16, 12).scale(1, 1.2, 1),
+  trunk: new THREE.CylinderGeometry(.12, .15, 1.2, 6),
+};
+const tiles = [];
+for (let i = 0; i < N_TILES; i++) {
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(tileGeo.asphalt, mat.clay); a.position.set((ROAD_X[0] + ROAD_X[1]) / 2, GY / 2, TILE / 2); a.receiveShadow = true; g.add(a);
+  for (const x of [ROAD_X[0] - 1.3, ROAD_X[1] + 1.3]) { const s = new THREE.Mesh(tileGeo.shoulder, mat.asphalt); s.position.set(x, GY, TILE / 2); s.receiveShadow = true; g.add(s); }
+  for (const x of [ROAD_X[0] + .15, ROAD_X[1] - .15]) { const e = new THREE.Mesh(tileGeo.edge, mat.red); e.position.set(x, .015, TILE / 2); g.add(e); }
+  for (const x of [1.5, 4.5]) for (let z = 2; z < TILE; z += 7) { const d = new THREE.Mesh(tileGeo.dash, mat.clay2); d.position.set(x, .012, z); g.add(d); }
+  const deco = new THREE.Group(); g.add(deco);
+  for (let k = 0; k < 4; k++) {                                // trees along both sides
+    const tree = new THREE.Group();
+    const c = new THREE.Mesh(tileGeo.canopy, mat.mint); c.position.y = 2.4; c.castShadow = true; tree.add(c);
+    const t = new THREE.Mesh(tileGeo.trunk, mat.clay); t.position.y = .6; tree.add(t);
+    tree.userData.side = k % 2 ? 1 : -1; deco.add(tree);
+  }
+  for (let k = 0; k < 2; k++) {                                // white blocks with a blue band
+    const b = new THREE.Group();
+    const body = new THREE.Mesh(new RoundedBoxGeometry(8, 1, 7, 2, .25), mat.clay); body.castShadow = body.receiveShadow = true; b.add(body);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(8.06, .3, 7.06), mat.accent); b.add(band);
+    b.userData = { body, band, side: k ? 1 : -1 }; deco.add(b);
+  }
+  g.userData.deco = deco; roadGroup.add(g); tiles.push(g);
+}
+function dressTile(g, z) {
+  g.position.z = z;
+  const open = z >= 80;                                        // keep the diorama's own scenery clear near the runway
+  for (const o of g.userData.deco.children) {
+    o.visible = open;
+    if (!open) continue;
+    const side = o.userData.side;
+    if (o.userData.body) {
+      const h = 6 + rnd() * 16, w = 7 + rnd() * 4;
+      o.userData.body.scale.set(w / 8, h, 1); o.userData.body.position.y = GY + h / 2;
+      o.userData.band.position.y = GY + h * (.35 + rnd() * .4); o.userData.band.scale.x = w / 8;
+      o.position.set(side > 0 ? ROAD_X[1] + 9 + w / 2 + rnd() * 4 : ROAD_X[0] - 9 - w / 2 - rnd() * 4, 0, 6 + rnd() * 28);
+      o.visible = rnd() > .3;
+    } else o.position.set(side > 0 ? ROAD_X[1] + 3.6 + rnd() * 2 : ROAD_X[0] - 3.6 - rnd() * 2, GY, rnd() * TILE);
+  }
+}
+
+// traffic: cars, buses and trucks in the clay-and-blue style, driving the same way at their own pace
+const vehMat = { white: mat.clay, blue: mat.accent, soft: mat.soft, glass: mat.dark,
+  tyre: new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: .8 }) };
+const wheelGeo = new THREE.CylinderGeometry(.36, .36, .3, 16).rotateZ(Math.PI / 2);
+function addWheels(g, xs, half, r = 1) {
+  for (const x of xs) for (const s of [-1, 1]) { const w = new THREE.Mesh(wheelGeo, vehMat.tyre); w.scale.setScalar(r); w.position.set(s * half, .36 * r, x); g.add(w); }
+}
+const box = (g, m, sx, sy, sz, x, y, z, r = 0) => {
+  const b = new THREE.Mesh(r ? new RoundedBoxGeometry(sx, sy, sz, 2, r) : new THREE.BoxGeometry(sx, sy, sz), m);
+  b.position.set(x, y, z); b.castShadow = true; g.add(b); return b;
+};
+const VTYPES = {
+  car:   { len: 4.4, w: 1.9, dmg: 25, v: [9, 14], build(g, tint) {
+    box(g, tint, 1.9, .75, 4.4, 0, .62, 0, .3); box(g, vehMat.glass, 1.6, .55, 2.3, 0, 1.2, -.2, .22); addWheels(g, [-1.35, 1.35], .9); } },
+  bus:   { len: 11, w: 2.5, dmg: 40, v: [7, 10], build(g) {
+    box(g, vehMat.white, 2.5, 2.8, 11, 0, 1.75, 0, .3); box(g, vehMat.glass, 2.53, .8, 10.2, 0, 2.3, 0);
+    box(g, vehMat.blue, 2.54, .25, 11.02, 0, 1.15, 0); box(g, vehMat.glass, 2.2, 1.2, .06, 0, 2.1, 5.5); addWheels(g, [-3.6, 3.6], 1.18, 1.2); } },
+  truck: { len: 9.6, w: 2.5, dmg: 40, v: [6, 9], build(g) {
+    box(g, vehMat.white, 2.4, 2.6, 2.4, 0, 1.6, 3.6, .25); box(g, vehMat.glass, 2.2, .9, .06, 0, 2.3, 4.82);
+    box(g, vehMat.white, 2.5, 3.2, 7.1, 0, 2.05, -1.25, .12); box(g, vehMat.blue, 2.53, .35, 7.12, 0, 2.6, -1.25);
+    addWheels(g, [-3.8, -2.6, 3.4], 1.18, 1.2); } },
+};
+const pool = [];
+const tints = [vehMat.white, vehMat.white, vehMat.soft, vehMat.blue];
+for (const [type, n] of [['car', 12], ['bus', 3], ['truck', 3]]) for (let i = 0; i < n; i++) {
+  const g = new THREE.Group(); VTYPES[type].build(g, tints[i % tints.length]);
+  g.visible = false; roadGroup.add(g); pool.push({ g, type, ...VTYPES[type], z: 0, lane: 0, speed: 0, active: false });
+}
+const traffic = () => pool.filter(v => v.active);
+
+// coins: red Tesla coins and green repair coins
+function coinFace(bg, draw) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = bg; g.beginPath(); g.arc(128, 128, 126, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 8; g.beginPath(); g.arc(128, 128, 112, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#fff'; draw(g);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const teslaFace = coinFace('#e31937', g => {                   // stylised T: curved top bar and a tapered stem
+  g.beginPath(); g.moveTo(52, 78); g.quadraticCurveTo(128, 50, 204, 78); g.lineTo(198, 94); g.quadraticCurveTo(128, 72, 58, 94); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(92, 92); g.quadraticCurveTo(128, 84, 164, 92); g.lineTo(140, 108); g.lineTo(134, 206); g.lineTo(122, 206); g.lineTo(116, 108); g.closePath(); g.fill();
+});
+const repairFace = coinFace('#22b36b', g => { g.fillRect(104, 58, 48, 140); g.fillRect(58, 104, 140, 48); });
+const coinGeo = new THREE.CylinderGeometry(.85, .85, .16, 40).rotateX(Math.PI / 2);
+const coinMats = {
+  tesla: [new THREE.MeshStandardMaterial({ color: 0xc7142e, metalness: .4, roughness: .35 }),
+    new THREE.MeshStandardMaterial({ map: teslaFace, metalness: .2, roughness: .35 }), new THREE.MeshStandardMaterial({ map: teslaFace, metalness: .2, roughness: .35 })],
+  repair: [new THREE.MeshStandardMaterial({ color: 0x168a50, metalness: .4, roughness: .35 }),
+    new THREE.MeshStandardMaterial({ map: repairFace, metalness: .2, roughness: .35 }), new THREE.MeshStandardMaterial({ map: repairFace, metalness: .2, roughness: .35 })],
+};
+const coins = [];
+for (const [kind, n] of [['tesla', 40], ['repair', 6]]) for (let i = 0; i < n; i++) {
+  const m = new THREE.Mesh(coinGeo, coinMats[kind]); m.castShadow = true; m.visible = false; roadGroup.add(m);
+  coins.push({ m, kind, active: false, x: 0, z: 0 });
+}
+function spawnCoin(kind, x, z) {
+  const c = coins.find(c => !c.active && c.kind === kind); if (!c) return;
+  Object.assign(c, { active: true, x, z }); c.m.visible = true; c.m.position.set(x, 1.3, z);
+}
+
+// smoke from a badly damaged car
+const SMOKE = gasLayer(700, 0x8a919e);
+let smokeAcc = 0;
+const carBody = []; car.traverse(o => { if (o.isMesh && /-body$|^wing/.test(o.name)) carBody.push(o.material); });
+const bodyColor = new THREE.Color(0xf1f1ee), dentColor = new THREE.Color(0x868c96);
+
+function laneFree(lane, z0, z1) { return !traffic().some(v => v.lane === lane && v.z + v.len / 2 > z0 && v.z - v.len / 2 < z1); }
+function spawnRow(z) {
+  const dist = z - ROAD.z0;
+  const blocked = rnd() < Math.min(.75, .3 + dist / 2500) ? 2 : 1;   // denser the further you go
+  const order = [0, 1, 2].sort(() => rnd() - .5), busy = order.slice(0, blocked), free = order.slice(blocked);
+  for (const lane of busy) {
+    const want = rnd() < .65 ? 'car' : rnd() < .5 ? 'bus' : 'truck';
+    const v = pool.find(p => !p.active && p.type === want) || pool.find(p => !p.active && p.type === 'car');
+    if (!v || !laneFree(lane, z - 14, z + 14)) continue;
+    Object.assign(v, { active: true, lane, z: z + rnd() * 4, speed: v.v[0] + rnd() * (v.v[1] - v.v[0]) });
+    v.g.visible = true;
+  }
+  for (const lane of free) {
+    const r = rnd();
+    if (r < .55) { const n = 3 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) spawnCoin('tesla', LANES[lane], z - 6 + k * 3.5); }
+    else if (r < .55 + (ROAD.damage > 0 ? .16 : .04)) spawnCoin('repair', LANES[lane], z);
+  }
+}
+function roadReset() {
+  Object.assign(ROAD, { x: 3, lane: 1, yaw: 0, damage: 0, coins: 0, score: 0, invuln: 0, shake: 0, over: false, started: false });
+  for (const v of pool) { v.active = false; v.g.visible = false; }
+  for (const c of coins) { c.active = false; c.m.visible = false; }
+  SMOKE.list = []; carBody.forEach(m => m.color.copy(bodyColor));
+  roadGroup.visible = false; $('game').hidden = true; $('over').hidden = true; $('toast').hidden = true;
+}
+function roadStart(z) {
+  roadReset();
+  Object.assign(ROAD, { z0: z, started: true, nextRow: Math.max(z + 55, 75) });
+  tiles.forEach((g, i) => dressTile(g, ROAD_Z0 + i * TILE));
+  roadGroup.visible = true; $('game').hidden = false;
+  toast('Road challenge: dodge the traffic and grab the coins. <b>A</b> / <b>D</b> change lanes.', 4.5);
+}
+let toastT = 0;
+function toast(html, secs) { $('toast').innerHTML = html; $('toast').hidden = false; toastT = secs; }
+function hit(v) {
+  ROAD.damage = Math.min(100, ROAD.damage + v.dmg); ROAD.invuln = 1.3; ROAD.shake = .45;
+  DRIVE.v = Math.min(DRIVE.v, v.speed * .55); v.z += 2; v.speed += 2.5;
+  $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
+  if (ROAD.damage >= 100) gameOver();
+  else toast(`Crash! Damage ${Math.round(ROAD.damage)}% — grab a green repair coin`, 2.2);
+}
+function gameOver() {
+  ROAD.over = true; DRIVE.v = 0;
+  const final = Math.round(ROAD.score), best = Math.max(ROAD.best, final), isBest = final > ROAD.best;
+  ROAD.best = best; try { localStorage.setItem('roadster.best', String(best)); } catch (e) {}
+  $('overScore').textContent = final.toLocaleString(); $('overCoins').textContent = ROAD.coins;
+  $('overDist').textContent = Math.round(DRIVE.gz - ROAD.z0).toLocaleString() + ' m';
+  $('overBest').textContent = isBest ? 'New best score!' : 'Best ' + best.toLocaleString();
+  $('over').hidden = false; $('toast').hidden = true;
+}
+function stepRoad(dt) {
+  if (!ROAD.started) return;
+  ROAD.invuln = Math.max(0, ROAD.invuln - dt); ROAD.shake = Math.max(0, ROAD.shake - dt);
+  if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
+  if (ROAD.over) return;
+  const vmax = 36 * (1 - .4 * ROAD.damage / 100);              // a damaged car can't reach full speed
+  let a = keys.has('W') ? 10 : 0;
+  if (keys.has('S')) a -= 14;
+  if (!keys.has('W') && !keys.has('S')) a -= 1.5;
+  DRIVE.v = clamp(DRIVE.v + (a - .01 * DRIVE.v * DRIVE.v) * dt, 0, vmax);
+  if (DRIVE.v > vmax) DRIVE.v = vmax;
+  const z0 = DRIVE.gz; DRIVE.gz += DRIVE.v * dt;
+  ROAD.score += Math.max(0, DRIVE.gz - z0);
+  // lane change: ease sideways and yaw into it
+  const tx = LANES[ROAD.lane], dx = tx - ROAD.x;
+  ROAD.x += clamp(dx, -9 * dt, 9 * dt);
+  ROAD.yaw = clamp(dx * .12, -.25, .25) * Math.min(1, DRIVE.v / 8);
+  // traffic
+  const live = traffic();
+  for (const v of live) {
+    const ahead = live.filter(o => o !== v && o.lane === v.lane && o.z > v.z).sort((p, q) => p.z - q.z)[0];
+    if (ahead && ahead.z - v.z < (ahead.len + v.len) / 2 + 6) v.speed = Math.min(v.speed, ahead.speed);
+    v.z += v.speed * dt;
+    v.g.position.set(LANES[v.lane], GY + .25, v.z);
+    if (v.z < DRIVE.gz - 30) { v.active = false; v.g.visible = false; }
+    else if (ROAD.invuln <= 0 && Math.abs(v.z - DRIVE.gz) < (v.len / 2 + 2.08) && Math.abs(LANES[v.lane] - ROAD.x) < (v.w / 2 + .95)) hit(v);
+  }
+  // coins
+  for (const c of coins) if (c.active) {
+    if (c.z < DRIVE.gz - 10) { c.active = false; c.m.visible = false; continue; }
+    if (Math.abs(c.z - DRIVE.gz) < 2.4 && Math.abs(c.x - ROAD.x) < 1.5) {
+      c.active = false; c.m.visible = false;
+      if (c.kind === 'tesla') { ROAD.coins++; ROAD.score += 50; pop('gCoins'); }
+      else { const was = ROAD.damage; ROAD.damage = Math.max(0, ROAD.damage - 35); pop('gDamage'); if (was > 0) toast('Repaired! Damage ' + Math.round(ROAD.damage) + '%', 1.8); }
+    }
+  }
+  while (ROAD.nextRow < DRIVE.gz + 170) {
+    spawnRow(ROAD.nextRow);
+    const dist = ROAD.nextRow - ROAD.z0;
+    ROAD.nextRow += Math.max(20, 42 - dist / 180) + rnd() * 14;
+  }
+}
+function pop(id) { const e = $(id); e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); }
+function updateRoadView(dt) {
+  if (!ROAD.started) return;
+  // recycle tiles that fell behind the car
+  for (const g of tiles) if (g.position.z + TILE < DRIVE.gz - 30) dressTile(g, Math.max(...tiles.map(t => t.position.z)) + TILE);
+  farGround.position.set(3, GY - .03, DRIVE.gz + 150);
+  const now = performance.now() / 1000;
+  for (const c of coins) if (c.active) { c.m.rotation.y = now * 3 + c.z; c.m.position.y = 1.3 + Math.sin(now * 3 + c.z) * .15; }
+  // damage: blink while invulnerable, darker body, smoke when badly hurt
+  car.visible = ROAD.over || ROAD.invuln <= 0 || Math.floor(now * 12) % 2 === 0;
+  const k = ROAD.damage / 100;
+  carBody.forEach(m => m.color.copy(bodyColor).lerp(dentColor, k * .8));
+  if (ROAD.damage >= 40) {
+    smokeAcc += (8 + ROAD.damage * .35) * dt;
+    const front = new THREE.Vector3(ROAD.x, 1, DRIVE.gz + 1.2);
+    while (smokeAcc >= 1 && SMOKE.list.length < SMOKE.max) { smokeAcc -= 1;
+      SMOKE.list.push({ p: front.clone().add(jitter(.6)), v: new THREE.Vector3((rnd() - .5) * .8, 1.2 + rnd(), -DRIVE.v * .6 - rnd()), age: 0, life: 1.6 + rnd() });
+    }
+  }
+  for (const q of SMOKE.list) { q.age += dt; q.v.multiplyScalar(Math.exp(-1.2 * dt)); q.p.addScaledVector(q.v, dt); }
+  SMOKE.list = SMOKE.list.filter(q => q.age < q.life);
+  upload(SMOKE, (q, k) => .5 + 2.2 * k, (q, k) => .35 * (1 - k));
+  // HUD
+  $('gScore').textContent = Math.round(ROAD.score).toLocaleString();
+  $('gCoins').textContent = ROAD.coins;
+  $('gDamage').textContent = Math.round(ROAD.damage) + '%';
+  const bar = $('gBar'); bar.style.width = ROAD.damage + '%';
+  bar.style.background = ROAD.damage < 40 ? '#22b36b' : ROAD.damage < 75 ? '#f0a020' : '#e5484d';
+}
+function roadShot(st) {
+  const P = st.C, sh = ROAD.shake * 1.2;
+  const j = sh ? V3((rnd() - .5) * sh, (rnd() - .5) * sh, 0) : V3(0, 0, 0);
+  return [V3(P.x * .55 + 1.35, P.y + 5.4, P.z - 12.5).add(j), V3(P.x * .7 + .9, .3, P.z + 22)];
+}
+
 function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
   const s = renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  JETS.m.uniforms.uScale.value = CLOUD.m.uniforms.uScale.value = s;
+  JETS.m.uniforms.uScale.value = CLOUD.m.uniforms.uScale.value = SMOKE.m.uniforms.uScale.value = s;
 }
 addEventListener('resize', resize); resize();
 const dots = [...document.querySelectorAll('#thrusters [data-g]')];
@@ -1069,7 +1377,8 @@ renderer.setAnimationLoop(() => {
     stepDrive(dt); st = driveState();
     poseCar(st, dt);
     if (DRIVE.mode === 'air') syncGas(DRIVE.vt - VT0);
-    else if (DRIVE.mode === 'ground') { DRIVE.gasT += dt; syncGas(VT_LAND - VT0 + .3 + DRIVE.gasT); }
+    else if (DRIVE.mode === 'road') { DRIVE.gasT += dt; syncGas(VT_LAND - VT0 + .3 + DRIVE.gasT); }
+    updateRoadView(dt);
   } else {
     if (playing) { t += dt*rate; if (t >= END) { t = END; playing = false; } }
     st = state(t);
@@ -1106,7 +1415,8 @@ function clearance(st) {
   }
   return m;
 }
-window.launch = { T, END, V_EXIT, U_LAND, RAMP_LEN, S0, state, clearance, DRIVE, keys, stepDrive, setDrive, snapCam: () => { snap = true; } };
+window.launch = { T, END, V_EXIT, U_LAND, RAMP_LEN, S0, state, clearance, DRIVE, keys, stepDrive, setDrive, snapCam: () => { snap = true; },
+  ROAD, steer, traffic, coins };
 if (q.get('drive') === '1') setDrive(true);
 </script>
 </body>
