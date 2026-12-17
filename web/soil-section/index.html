@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seed Soil · 1 — Advanced sensing section</title>
+<meta name="claude:search" content="Website section for the Seed Soil analyst detective device: a frosted glass card over an aerial wheat-field photo. The left side reads 'Advanced sensing. Deeper soil intelligence.' with a 10x soil knowledge stat. The right side is a live three.js model of the device that turns to glass and separates into its internal components, with dashed callouts for the display screen, controls and soil input chamber that follow the parts.">
+<!-- three.js from the official npm package via jsDelivr (pinned) -->
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }</script>
+<style>
+  @font-face { font-family: "Inter"; font-weight: 400; font-style: normal; font-display: swap; src: url("./fonts/inter-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 300; font-style: normal; font-display: swap; src: url("./fonts/inter-latin-300-normal.woff2") format("woff2"); }
+  html, body { margin: 0; background: #1b1a17; }
+
+  /* ── section: field photo behind a frosted card (Figma node 4:382, 1920 × 720) ── */
+  .soil {
+    --ink: #fcfcf7;
+    --hair: 1px dashed rgba(252, 252, 247, 0.8);
+    position: relative; overflow: hidden; isolation: isolate;
+    padding: 80px max(24px, calc((100% - 1440px) / 2));
+    color: var(--ink); font-family: "Inter", system-ui, sans-serif; font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* the photo box is 2068 × 1303 on the 1920 × 720 frame (107.7% × 181%), cover-fitted, centred */
+  .soil__bg { position: absolute; left: 50%; top: 50%; width: 107.73%; height: 180.98%; transform: translate(-50%, -50%); object-fit: cover; z-index: -1; pointer-events: none; }
+  .soil__wrap { container-type: inline-size; max-width: 1440px; margin: 0 auto; }
+
+  /* desktop: the card keeps the 1440 × 560 design and scales with its width; 1 design px = --u */
+  .soil__card {
+    --u: calc(100cqw / 1440);
+    position: relative; height: calc(560 * var(--u)); border-radius: calc(32 * var(--u)); overflow: clip;
+    background: rgba(87, 94, 85, 0.35);
+    -webkit-backdrop-filter: blur(18.75px); backdrop-filter: blur(18.75px);
+  }
+  .soil__copy { position: absolute; left: calc(80 * var(--u)); top: calc(80 * var(--u)); width: calc(576 * var(--u)); display: flex; flex-direction: column; gap: calc(24 * var(--u)); z-index: 2; }
+  .soil__eyebrow { margin: 0; font-size: calc(11.3 * var(--u)); line-height: calc(18 * var(--u)); text-transform: uppercase; }
+  .soil__brand { display: flex; align-items: flex-end; padding-bottom: calc(30 * var(--u)); margin: 0; }
+  .soil__brand img:first-child { width: calc(54.588 * var(--u)); height: calc(24.973 * var(--u)); display: block; }
+  .soil__brand img:last-child { width: calc(194.21 * var(--u)); height: calc(15.425 * var(--u)); display: block; }
+  .soil__title { margin: 0; font-weight: 400; font-size: calc(38.6 * var(--u)); line-height: calc(44 * var(--u)); letter-spacing: calc(-0.4 * var(--u)); }
+  .soil__title span { display: block; }
+  .soil__stat { box-sizing: border-box; width: calc(380 * var(--u)); padding: calc(33 * var(--u)); display: flex; align-items: center; gap: calc(24 * var(--u)); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: calc(16 * var(--u)); }
+  .soil__stat-label { position: relative; width: calc(190 * var(--u)); height: calc(51.39 * var(--u)); flex: none; font-size: calc(18 * var(--u)); line-height: calc(23.4 * var(--u)); letter-spacing: calc(-0.18 * var(--u)); white-space: nowrap; }
+  .soil__pill { position: absolute; left: 0; top: 0; box-sizing: border-box; width: calc(57.88 * var(--u)); padding: calc(3.2 * var(--u)) calc(9 * var(--u)) calc(4.8 * var(--u)); border: 1px solid var(--ink); border-radius: 999px; font-family: Helvetica, "Helvetica Neue", Arial, sans-serif; font-size: calc(11.6 * var(--u)); line-height: calc(15.6 * var(--u)); letter-spacing: calc(-0.18 * var(--u)); text-transform: uppercase; }
+  .soil__stat-label .l1 { position: absolute; left: calc(65.88 * var(--u)); top: calc(12.56 * var(--u)); transform: translateY(-50%); }
+  .soil__stat-label .l2 { position: absolute; left: 0; top: calc(39 * var(--u)); transform: translateY(-50%); }
+  .soil__stat-value { display: flex; align-items: center; font-weight: 300; font-size: calc(32 * var(--u)); line-height: calc(48 * var(--u)); white-space: nowrap; }
+  .soil__note { margin: 0; font-size: calc(11.8 * var(--u)); line-height: calc(16.8 * var(--u)); letter-spacing: calc(-0.036 * var(--u)); }
+
+  /* live 3D device: a 560 square on the right (the design's 400 product slot sits inside it) */
+  .soil__device { position: absolute; left: calc(784 * var(--u)); top: 0; width: calc(560 * var(--u)); height: calc(560 * var(--u)); z-index: 1; }
+  .soil__poster { position: absolute; left: calc(865.6 * var(--u)); top: calc(80 * var(--u)); width: calc(400 * var(--u)); height: calc(400 * var(--u)); z-index: 1; transition: opacity .6s ease; pointer-events: none; }
+  .soil__card.is-live .soil__poster { opacity: 0; }
+
+  /* callouts (design positions) + leader lines that follow the 3D parts */
+  .soil__callout { position: absolute; z-index: 3; pointer-events: none; }
+  .soil__callout h3 { margin: 0; font-family: Helvetica, "Helvetica Neue", Arial, sans-serif; font-weight: 400; text-transform: uppercase; white-space: nowrap; }
+  .soil__callout p { margin: 0; white-space: nowrap; letter-spacing: calc(-0.036 * var(--u)); }
+  .soil__callout--display { left: calc(689.2 * var(--u)); top: calc(136.8 * var(--u)); }
+  .soil__callout--display h3 { font-size: calc(11.6 * var(--u)); line-height: calc(13.2 * var(--u)); }
+  .soil__callout--display p { margin-top: calc(3.8 * var(--u)); font-size: calc(11.6 * var(--u)); line-height: calc(16.8 * var(--u)); }
+  .soil__callout--controls { left: calc(1254.3 * var(--u)); top: calc(97.8 * var(--u)); }
+  .soil__callout--controls h3 { font-size: calc(11.6 * var(--u)); line-height: calc(13.2 * var(--u)); }
+  .soil__callout--controls p { margin-top: calc(3.2 * var(--u)); font-size: calc(10 * var(--u)); line-height: 1.21; }
+  .soil__callout--chamber { left: calc(1260.7 * var(--u)); top: calc(291.2 * var(--u)); }
+  .soil__callout--chamber h3 { font-size: calc(11.8 * var(--u)); line-height: calc(14 * var(--u)); }
+  .soil__callout--chamber p { margin-top: calc(4.3 * var(--u)); font-size: calc(10 * var(--u)); line-height: 1.21; }
+  .soil__leaders { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+  .soil__leaders path { fill: none; stroke: #fcfcf7; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .soil__leaders path.soft { stroke-opacity: .8; }
+  .soil__leaders circle { fill: #fcfcf7; }
+
+  /* narrow screens: copy, then the device, then the callouts as a list */
+  @container (max-width: 999px) {
+    .soil__card { --u: 1px; height: auto; border-radius: 24px; padding: 40px 24px 32px; display: grid; gap: 8px; }
+    .soil__copy, .soil__device, .soil__callout, .soil__poster { position: static; }
+    .soil__copy { width: auto; }
+    .soil__title { font-size: clamp(28px, 7cqw, 38.6px); line-height: 1.14; }
+    .soil__stat { width: auto; max-width: 380px; padding: 18px; gap: 12px; flex-wrap: wrap; }
+    .soil__stat-value { font-size: 28px; }
+    .soil__device { width: 100%; height: auto; aspect-ratio: 1 / 1; max-width: 560px; justify-self: center; }
+    .soil__poster { display: none; }
+    .soil__leaders { display: none; }
+    .soil__callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
+    .soil__callout { border-top: var(--hair); padding-top: 12px; }
+    .soil__callout p { white-space: normal; font-size: 12px; line-height: 1.4; }
+  }
+</style>
+</head>
+<body>
+<section class="soil" aria-labelledby="soil-title">
+  <img class="soil__bg" src="./assets/field.png" alt="">
+  <div class="soil__wrap">
+    <div class="soil__card">
+      <div class="soil__copy">
+        <p class="soil__eyebrow">● SoilSense® Technology</p>
+        <div>
+          <p class="soil__brand"><img src="./assets/soil.svg" alt="soil"><img src="./assets/analyst-detective-device.svg" alt="Analyst Detective Device"></p>
+          <h2 class="soil__title" id="soil-title"><span>Advanced sensing. </span><span>Deeper soil intelligence.</span></h2>
+        </div>
+        <div class="soil__stat">
+          <div class="soil__stat-label"><span class="soil__pill">DS-01®</span><span class="l1">Increases You</span><span class="l2">Soil Healthy Knowledge°</span></div>
+          <div class="soil__stat-value" aria-label="up 10 times"><span>↑</span><span>10</span><span>x</span></div>
+        </div>
+        <p class="soil__note">°Lactobacillus</p>
+      </div>
+
+      <img class="soil__poster" src="./assets/device-flat.png" alt="">
+      <div class="soil__device" role="img" aria-label="Seed Soil · 1 analyst device. It turns to glass and separates into its internal components: housing with wireless coil, battery, soil sensor core, logic board, heat spreader, display and cover glass."></div>
+
+      <svg class="soil__leaders" viewBox="0 0 1440 560" preserveAspectRatio="none" aria-hidden="true">
+        <path class="soft" data-leader="display" d="M689 244.6H919.5"/>
+        <path data-leader="controls" d="M1414 197.4H1251.6V269.3H1226.9M1251.6 197.4H1226.9"/>
+        <path class="soft" data-leader="chamber" d="M1432.7 392.6H1244.7"/>
+      </svg>
+      <div class="soil__callouts">
+        <div class="soil__callout soil__callout--display">
+          <h3>Display Screen</h3>
+          <p>Shields probiotics from stomach<br>acid in the digestive tract, while<br>delivering prebiotics to stimulate<br>the growth of beneficial bacteria.</p>
+        </div>
+        <div class="soil__callout soil__callout--controls">
+          <h3>Display Screen</h3>
+          <p>Shields probiotics from stomach<br>acid in the digestive tract, while<br>delivering prebiotics to stimulate<br>the growth of beneficial bacteria.</p>
+        </div>
+        <div class="soil__callout soil__callout--chamber">
+          <h3>Soil Input Chamber</h3>
+          <p>The soil input chamber receives<br>soil samples and holds them for<br>processing, helping keep material<br>contained and guiding it into<br>the next stage.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script type="module">
+  import { mountSeedInside } from '../inside-section/section.js';
+  const q = new URLSearchParams(location.search);
+  const card = document.querySelector('.soil__card');
+  const host = card.querySelector('.soil__device');
+  const leader = n => card.querySelector(`[data-leader="${n}"]`);
+  const L = { display: leader('display'), controls: leader('controls'), chamber: leader('chamber') };
+  const svg = card.querySelector('.soil__leaders');
+  const dots = ['display', 'controls', 'chamber'].map(() => svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'circle')));
+  const HOST = { x: 784, size: 560 };            // the 3D square, in design px
+  const f = n => n.toFixed(1);
+
+  // leader lines: the label end stays where the design puts it; the other end follows the part in 3D
+  function draw(api) {
+    if (!svg.getClientRects().length || !host.clientWidth) return;
+    const k = HOST.size / host.clientWidth;
+    const P = name => { const p = api.project(name); return { x: HOST.x + p.x * k, y: p.y * k }; };
+    const d = P('display'), t = P('controlsTop'), b = P('controlsBottom'), c = P('chamber');
+    // display: from the label rule (x 689, y 244.6) right to the screen
+    const kx = Math.max(689, d.x - 28);
+    L.display.setAttribute('d', `M689 244.6H${f(kx)}L${f(d.x)} ${f(d.y)}`);
+    // controls: a bracket hugging the button column, its top rule running out to x 1414
+    const bx = Math.max(t.x, b.x) + 24.7;
+    L.controls.setAttribute('d', `M1414 197.4H${f(Math.max(bx + 24, 1276))}L${f(bx)} ${f(t.y)}V${f(b.y)}H${f(b.x)}M${f(bx)} ${f(t.y)}H${f(t.x)}`);
+    // chamber: from the right end of the label rule (x 1432.7, y 392.6) left to the soil window
+    const cx = Math.min(1290, c.x + 28);
+    L.chamber.setAttribute('d', `M1432.7 392.6H${f(Math.max(cx, c.x))}L${f(c.x)} ${f(c.y)}`);
+    [[d.x, d.y], [(t.x + b.x) / 2, (t.y + b.y) / 2], [c.x, c.y]].forEach(([x, y], i) => {
+      dots[i].setAttribute('cx', f(x)); dots[i].setAttribute('cy', f(y)); dots[i].setAttribute('r', 2.2);
+    });
+    // the bracket dot sits on the bracket, not the device
+    dots[1].setAttribute('cx', f(bx));
+  }
+
+  const api = await mountSeedInside(host, {
+    restPose: { tilt: 0.95, yaw: -0.05 },
+    distance: [4.15, 7.6],
+    reducedState: 'assembled',
+    onFrame: draw,
+    preserveDrawingBuffer: q.has('t'),
+    pixelRatio: q.has('dpr') ? +q.get('dpr') : undefined,
+  });
+  card.classList.add('is-live');
+  if (q.has('t')) api.setTime(parseFloat(q.get('t')));
+  window.SEED_SECTION = api; window.READY = true;
+</script>
+</body>
+</html>

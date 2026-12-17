@@ -45,5 +45,12 @@ If your site bundles three.js through npm (`npm i three@0.170.0`), drop the impo
 - `prefers-reduced-motion`: shows the exploded stack, held still.
 - Options: `mountSeedInside(el, { loop: 16, interactive: true, pixelRatio })`. The returned handle has
   `play()`, `pause()`, `setTime(t)` and `dispose()`.
+- Optional, for embedding in a designed layout (used by [`../soil-section`](../soil-section)):
+  - `restPose: { tilt, yaw }` stands the assembled device up to face the viewer.
+  - `distance: [assembled, exploded]` sets the camera distances.
+  - `reducedState: 'assembled'` sets what reduced motion shows.
+  - `onFrame(handle)` runs after every rendered frame.
+  - `handle.project(name)` returns `{ x, y }` in CSS px for the anchors `display`, `controlsTop`,
+    `controlsBottom` and `chamber`.
 
 Preview: serve the repo root (`python3 -m http.server`) and open `/web/inside-section/`.

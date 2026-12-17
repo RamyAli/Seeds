@@ -7,8 +7,14 @@
  *   import { mountSeedInside } from './section.js';
  *   mountSeedInside(document.querySelector('#seed-inside'));
  *
- * Options: { base: './' (asset path), loop: 16 (seconds), interactive: true }
- * The returned handle has setTime(t) (freeze at a time, for stills), play(), pause(), dispose().
+ * Options: { base: './' (asset path), loop: 16 (seconds), interactive: true,
+ *            restPose: { tilt, yaw } (stand the assembled device up to face the viewer; it lies down
+ *                      into the 3/4 view as it separates), distance: [assembled, exploded] camera distance,
+ *            reducedState: 'exploded' | 'assembled' (what prefers-reduced-motion shows),
+ *            onFrame(handle) (called after every rendered frame) }
+ * The returned handle has setTime(t) (freeze at a time, for stills), play(), pause(), dispose(),
+ * and project(name) -> { x, y } in CSS px inside the host for the anchors 'display', 'controlsTop',
+ * 'controlsBottom' and 'chamber' (e.g. to draw HTML callout lines that follow the parts).
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -47,6 +53,9 @@ export async function mountSeedInside(host, opts = {}) {
   const LOOP = opts.loop ?? 16;
   const interactive = opts.interactive ?? true;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const restPose = opts.restPose ?? null;
+  const [dist0, dist1] = opts.distance ?? [4.6, 7.6];
+  const still = reduced ? (opts.reducedState === 'assembled' ? 0 : 1) : null;   // reduced motion: held explode amount
 
   const faces = {};
   await Promise.all(['front', 'back', 'left', 'right', 'top', 'bottom'].map(async k => { faces[k] = await loadImg(`${base}assets/face-${k}.png`); }));
@@ -64,7 +73,8 @@ export async function mountSeedInside(host, opts = {}) {
 
   const scene = new THREE.Scene();           // no background: transparent over the white section
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;   // materials that need their own reflection strength set envMap: envTex (envMapIntensity only applies then)
   scene.environmentIntensity = 0.9;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 80);
   // bright studio: soft sky/ground fill, a key from the upper left, a cool back rim
@@ -103,6 +113,7 @@ export async function mountSeedInside(host, opts = {}) {
 
   /* ───────── device + layers ───────── */
   const stage = new THREE.Group(); scene.add(stage);         // pointer parallax / drag
+  stage.rotation.order = 'YXZ';                              // tilt toward the viewer, then turn
   const device = new THREE.Group(); stage.add(device);       // lies flat: front face up
   device.rotation.x = -Math.PI / 2;
   const layers = [];   // { group, z (exploded local z), delay }
@@ -318,7 +329,7 @@ export async function mountSeedInside(host, opts = {}) {
     g.fillStyle = 'rgba(0,0,0,0.22)'; for (let y = 0; y < c.height; y += 4) g.fillRect(0, y, c.width, 1); for (let x = 0; x < c.width; x += 4) g.fillRect(x, 0, 1, c.height);
     const t = tex(c);
     const side = std({ color: 0x1e1d1c, metalness: 0.8, roughness: 0.3 });
-    displayMat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.25, metalness: 0 });
+    displayMat = new THREE.MeshStandardMaterial({ map: t, color: 0x2a2a2a, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0, envMap: envTex, envMapIntensity: 0.06 });   // self-lit panel
     const m = new THREE.Mesh(new RoundedBoxGeometry(glassW - 0.01, glassH - 0.01, 0.02, 2, 0.006), [side, side, side, side, displayMat, std({ color: 0x2a2826, metalness: 0.9, roughness: 0.3 })]);
     m.position.set(gcx, gcy, 0.086); display.add(m);
     const driver = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.004), std({ color: 0xd9a24a, metalness: 1, roughness: 0.3, emissive: HOT, emissiveIntensity: 0.05 }));
@@ -338,9 +349,17 @@ export async function mountSeedInside(host, opts = {}) {
     cover.add(new THREE.Mesh(geo, rimMat(0x7d736b, 6, 1.1)));
     const cg = new THREE.ExtrudeGeometry(rrShape(fx(GL.x0) + 0.004, fy(GL.y1) + 0.004, fx(GL.x1) - 0.004, fy(GL.y0) - 0.004, 0.022), { depth: 0.006, bevelEnabled: false, curveSegments: 8 });
     cg.translate(0, 0, DD / 2 - 0.008);
-    cover.add(new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ color: 0xdfe5ea, roughness: 0.03, transparent: true, opacity: 0.14, envMapIntensity: 1.6, clearcoat: 1, depthWrite: false })));
+    cover.add(new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ color: 0x0c0c0d, roughness: 0.05, transparent: true, opacity: 0.08, envMap: envTex, envMapIntensity: 0.3, depthWrite: false })));   // dark display glass
     cover.add(new THREE.Mesh(cg, rimMat(0x9a9089, 5, 0.7)));
   }
+
+  /* named anchor points (Figma front-face px), for callouts drawn outside the canvas */
+  const anchors = {};
+  const anchor = (name, parent, px, py, z) => { const o = new THREE.Object3D(); o.position.set(fx(px), fy(py), z); parent.add(o); anchors[name] = o; };
+  anchor('display', display, 150, 579, 0.097);
+  anchor('controlsTop', cover, 1262, 393, DD / 2);
+  anchor('controlsBottom', cover, 1262, 674, DD / 2);
+  anchor('chamber', core, 1250, 1150, CH.z + CH.d / 2);
 
   /* ports: pogo + USB-C ride with the housing */
   {
@@ -388,48 +407,57 @@ export async function mountSeedInside(host, opts = {}) {
 
   /* ───────── frame ───────── */
   const tmp = new THREE.Vector3();
+  const corner = new THREE.Vector3();
   function update(t, dt = 0) {
     t = ((t % LOOP) + LOOP) % LOOP;
     // layers
     let Emax = 0;
-    for (const l of layers) { const e = reduced ? 1 : explodeAt(t, l.delay); l.group.position.z = l.z * e; Emax = Math.max(Emax, e); }
-    const E = reduced ? 1 : explodeAt(t, 0.18);
+    for (const l of layers) { const e = still ?? explodeAt(t, l.delay); l.group.position.z = l.z * e; Emax = Math.max(Emax, e); }
+    const E = still ?? explodeAt(t, 0.18);
+    const P = eIO2(clamp(Emax));
+    // stage motion: slow periodic yaw + pointer parallax + drag inertia (+ optional upright rest pose)
+    pointer.x += (pointer.tx - pointer.x) * 0.06; pointer.y += (pointer.ty - pointer.y) * 0.06;
+    if (!drag.on) { drag.vel *= 0.94; drag.yaw += drag.vel; }
+    let yaw = 0.62 + Math.sin(t / LOOP * Math.PI * 2) * 0.32, tilt = 0;
+    if (restPose) { yaw = lerp(restPose.yaw + Math.sin(t / LOOP * Math.PI * 2) * 0.05, yaw, P); tilt = lerp(restPose.tilt, 0, P); }
+    stage.rotation.y = yaw + pointer.x * 0.22 + drag.yaw;
+    stage.rotation.x = tilt + pointer.y * 0.08;
+    stage.position.y = Math.sin(t / LOOP * Math.PI * 4) * 0.03;
     // rails along the four corners from housing to cover
     const zb = layers[0].group.position.z - DD / 2, zt = layers[layers.length - 1].group.position.z + DD / 2;
     const arr = []; corners.forEach(([x, y]) => { arr.push(x, y, zb, x, y, zt); });
     rails.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); railMat.opacity = 0.55 * E;
     pulses.forEach((s, i) => { const k = ((t * 0.35 + i * 0.25) % 1); s.position.set(corners[i][0], corners[i][1], lerp(zb, zt, k)); s.material.opacity = E * Math.sin(k * Math.PI); });
     // x-ray
-    const s = reduced ? -0.9 : sweep(t);
-    device.updateMatrixWorld(true);
+    const s = still === null ? sweep(t) : (still ? -0.9 : 0.9);
+    stage.updateMatrixWorld(true);
     const nx = tmp.set(1, 0, 0).transformDirection(device.matrixWorld).clone(), ps = device.localToWorld(new THREE.Vector3(s, 0, 0));
     planeGlass.setFromNormalAndCoplanarPoint(nx, ps); planeSolid.setFromNormalAndCoplanarPoint(nx.clone().negate(), ps);
     scan.position.set(s, 0, 0); scan.visible = s > -0.88 && s < 0.88;
     const X = clamp((0.9 - s) / 1.8);   // 0 solid → 1 glass
     for (const f of animated) f(t, Math.max(E, X * 0.35), X);
-    displayMat.emissiveIntensity = 0.32 + 0.12 * E;
-    // stage motion: slow periodic yaw + pointer parallax + drag inertia
-    pointer.x += (pointer.tx - pointer.x) * 0.06; pointer.y += (pointer.ty - pointer.y) * 0.06;
-    if (!drag.on) { drag.vel *= 0.94; drag.yaw += drag.vel; }
-    stage.rotation.y = 0.62 + Math.sin(t / LOOP * Math.PI * 2) * 0.32 + pointer.x * 0.22 + drag.yaw;
-    stage.rotation.x = pointer.y * 0.08;
-    stage.position.y = Math.sin(t / LOOP * Math.PI * 4) * 0.03;
-    // contact shadow sits under the lowest layer: tight and dark when assembled, wide and faint when exploded
-    const lowY = stage.position.y + layers[0].group.position.z - DD / 2;
+    displayMat.emissiveIntensity = 0.8 + 0.1 * E;
+    // contact shadow sits under the lowest point of the stack: tight and dark when assembled, wide and faint when exploded
+    let lowY = Infinity;
+    for (const cx of [-DW / 2, DW / 2]) for (const cy of [-DH / 2, DH / 2]) for (const cz of [zb, zt]) lowY = Math.min(lowY, device.localToWorld(corner.set(cx, cy, cz)).y);
     shadow.position.y = lowY - lerp(0.22, 0.32, Emax);
     const sw = lerp(2.3, 2.9, Emax); shadow.scale.set(sw, sw * 0.82, 1);
     shadow.rotation.z = -stage.rotation.y;
     shadow.material.opacity = lerp(0.9, 0.55, Emax);
     // camera: closer on the assembled device, wider on the stack
-    const dist = lerp(4.6, 7.6, eIO2(clamp(Emax))), el = lerp(0.62, 0.42, eIO2(clamp(Emax)));
+    const dist = lerp(dist0, dist1, P), el = lerp(0.62, 0.42, P);
     camera.position.set(0, Math.sin(el) * dist, Math.cos(el) * dist);
     camera.lookAt(0, lerp(0.0, -0.04, Emax), 0);
+    camera.updateMatrixWorld();
   }
 
+
+  const size = { w: 1, h: 1 }, pv = new THREE.Vector3();
   function resize() {
     const r = host.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
     const dpr = opts.pixelRatio ?? Math.min(devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+    size.w = w; size.h = h;
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(host); resize();
@@ -443,12 +471,15 @@ export async function mountSeedInside(host, opts = {}) {
     if (playing && frozen === null) clockT += dt;
     update(frozen ?? clockT, dt);
     renderer.render(scene, camera);
+    opts.onFrame?.(api);
   }
   raf = requestAnimationFrame(loop);
 
-  return {
-    setTime(t) { frozen = t; pointer.x = pointer.tx = pointer.y = pointer.ty = 0; update(t); renderer.render(scene, camera); },
+  const api = {
+    project(name) { anchors[name].getWorldPosition(pv).project(camera); return { x: (pv.x + 1) / 2 * size.w, y: (1 - pv.y) / 2 * size.h }; },
+    setTime(t) { frozen = t; pointer.x = pointer.tx = pointer.y = pointer.ty = 0; update(t); renderer.render(scene, camera); opts.onFrame?.(api); },
     play() { frozen = null; playing = true; }, pause() { playing = false; },
     dispose() { cancelAnimationFrame(raf); pmrem.dispose(); renderer.dispose(); canvas.remove(); },
   };
+  return api;
 }
