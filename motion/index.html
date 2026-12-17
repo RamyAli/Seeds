@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Seed Soil · 1 — motion piece</title>
+<style>
+  @font-face { font-family: "Plex Mono"; src: url(fonts/IBMPlexMono-Regular.ttf); font-weight: 400; }
+  @font-face { font-family: "Plex Mono"; src: url(fonts/IBMPlexMono-Medium.ttf); font-weight: 500; }
+  @font-face { font-family: "Plex Mono"; src: url(fonts/IBMPlexMono-Light.ttf); font-weight: 300; }
+  @font-face { font-family: "Inter X"; src: url(fonts/Inter-ExtraLight.otf); font-weight: 200; }
+  @font-face { font-family: "Inter X"; src: url(fonts/Inter-Light.otf); font-weight: 300; }
+  @font-face { font-family: "Newsreader"; src: url(fonts/Newsreader.ttf); font-weight: 200 800; }
+  @font-face { font-family: "Schibsted"; src: url(fonts/SchibstedGrotesk.ttf); font-weight: 400 900; }
+  html, body { margin: 0; background: #111; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; transform-origin: 0 0; }
+  #stage canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bg" width="1080" height="1920"></canvas>
+  <canvas id="gl" width="1080" height="1920"></canvas>
+  <canvas id="fx" width="1080" height="1920"></canvas>
+  <canvas id="out" width="1080" height="1920" style="display:none"></canvas>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+
+/* ───────────────────────── constants ───────────────────────── */
+const W = 1080, H = 1920, FPS = 30, DURATION = 40;
+const PX = 1 / 1000;                       // 1 texture px of the Figma views = 1 mm-ish unit
+const FACE = { w: 1336, h: 1344, d: 222 };  // measured from the Figma orthographic views
+const DW = FACE.w * PX, DH = FACE.h * PX, DD = FACE.d * PX;
+const DISP = { x: 136, y: 168, w: 746, h: 990 };          // display on the front face
+const WIN = { x: 1072, y: 940, w: 186, h: 281, r: 20 };   // soil chamber window
+const ACC = '#E84A1E', WHITE = '#F0F0EE', DIM = 'rgba(240,240,238,0.42)', BG = '#0A0A0A';
+
+/* ───────────────────────── helpers ───────────────────────── */
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eIO = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const eO = t => 1 - Math.pow(1 - t, 3);
+const eO5 = t => 1 - Math.pow(1 - t, 5);
+const eI = t => t * t * t;
+const eBack = t => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const ss = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+
+// keyframe track: [[t, value(s)...], ...] with per-segment easing
+function track(keys, t, ease = eIO) {
+  if (t <= keys[0][0]) return keys[0].slice(1);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [t0, ...a] = keys[i], [t1, ...b] = keys[i + 1];
+    if (t <= t1) {
+      const e = (keys[i + 1].ease || ease)((t - t0) / (t1 - t0));
+      return a.map((v, j) => lerp(v, b[j], e));
+    }
+  }
+  return keys[keys.length - 1].slice(1);
+}
+const K = (arr, ease) => { if (ease) arr.ease = ease; return arr; };
+
+function loadImg(src) { return new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; }); }
+
+/* ───────────────────────── assets ───────────────────────── */
+const faces = {};
+for (const k of ['front', 'back', 'left', 'right', 'top', 'bottom']) faces[k] = await loadImg(`assets/face-${k}.png`);
+const markImg = await loadImg('../assets/logo/seed-mark-orange.svg');
+const logoImg = await loadImg('../assets/logo/seed-logo-white.svg');
+await Promise.all([
+  document.fonts.load('300 20px "Plex Mono"'), document.fonts.load('400 20px "Plex Mono"'), document.fonts.load('500 20px "Plex Mono"'),
+  document.fonts.load('200 20px "Inter X"'), document.fonts.load('300 20px "Inter X"'),
+  document.fonts.load('400 20px "Newsreader"'), document.fonts.load('italic 400 20px "Newsreader"'),
+  document.fonts.load('500 20px "Schibsted"'),
+]);
+
+/* ───────────────────────── renderer ───────────────────────── */
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(28, W / H, 0.05, 50);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9c958b, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 1.25); key.position.set(-2.5, 4, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0xfff1e6, 0.7); rim.position.set(3, 1.5, -3); scene.add(rim);
+
+/* ───────────────────────── device textures ───────────────────────── */
+function canvasTex(img) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  c.getContext('2d').drawImage(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  return { c, tex };
+}
+const frontMap = canvasTex(faces.front);          // composite: body + live display + chamber
+const frontEmi = document.createElement('canvas'); frontEmi.width = FACE.w; frontEmi.height = FACE.h;
+const frontEmiTex = new THREE.CanvasTexture(frontEmi); frontEmiTex.colorSpace = THREE.SRGBColorSpace;
+const screen = document.createElement('canvas'); screen.width = DISP.w; screen.height = DISP.h;
+const sctx = screen.getContext('2d');
+
+function bodyMat(tex) { return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.1, envMapIntensity: 0.32 }); }
+const mats = {};
+for (const k of ['back', 'left', 'right', 'top', 'bottom']) mats[k] = bodyMat(canvasTex(faces[k]).tex);
+// roughness map: glossy glass over the display, satin anodised body elsewhere
+const rough = document.createElement('canvas'); rough.width = FACE.w; rough.height = FACE.h;
+{ const r = rough.getContext('2d'); r.fillStyle = 'rgb(150,150,150)'; r.fillRect(0, 0, FACE.w, FACE.h);
+  r.fillStyle = 'rgb(28,28,28)'; r.beginPath(); r.roundRect(38, 36, 954, 1270, 22); r.fill();
+  r.beginPath(); r.roundRect(1072, 940, 186, 281, 20); r.fill(); }
+const roughTex = new THREE.CanvasTexture(rough);
+mats.front = new THREE.MeshStandardMaterial({ map: frontMap.tex, emissiveMap: frontEmiTex, emissive: 0xffffff, emissiveIntensity: 1.0, roughness: 1, roughnessMap: roughTex, metalness: 0.05, envMapIntensity: 0.32 });
+
+const device = new THREE.Group(); scene.add(device);
+const geo = new RoundedBoxGeometry(DW, DH, DD, 6, 0.034);
+// BoxGeometry material order: +x, -x, +y, -y, +z, -z
+const body = new THREE.Mesh(geo, [mats.right, mats.left, mats.top, mats.bottom, mats.front, mats.back]);
+device.add(body);
+
+// glossy glass over the display bezel
+const gx0 = 38, gy0 = 36, gx1 = 992, gy1 = 1306;
+const glassShape = new THREE.Shape();
+{ const w = (gx1 - gx0) * PX, h = (gy1 - gy0) * PX, r = 0.022, x = -w / 2, y = -h / 2;
+  glassShape.moveTo(x + r, y); glassShape.lineTo(x + w - r, y); glassShape.quadraticCurveTo(x + w, y, x + w, y + r);
+  glassShape.lineTo(x + w, y + h - r); glassShape.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  glassShape.lineTo(x + r, y + h); glassShape.quadraticCurveTo(x, y + h, x, y + h - r);
+  glassShape.lineTo(x, y + r); glassShape.quadraticCurveTo(x, y, x + r, y); }
+const glass = new THREE.Mesh(new THREE.ShapeGeometry(glassShape),
+  new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.12, envMapIntensity: 1.4, clearcoat: 1, depthWrite: false }));
+glass.position.set(((gx0 + gx1) / 2 - FACE.w / 2) * PX, (FACE.h / 2 - (gy0 + gy1) / 2) * PX, DD / 2 + 0.0015);
+device.add(glass);
+
+// USB-C plug + cable (cable is rebuilt each frame in world space so it always hangs down)
+const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1a19, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.7 });
+const plug = new THREE.Group(); device.add(plug);
+const plugBody = new THREE.Mesh(new RoundedBoxGeometry(0.15, 0.15, 0.07, 4, 0.028), rubber);
+plugBody.position.y = -0.075; plug.add(plugBody);
+const plugTip = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.04, 0.026, 2, 0.01), new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 1, roughness: 0.3 }));
+plugTip.position.y = 0.015; plug.add(plugTip);
+const strain = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.034, 0.1, 20), rubber);
+strain.position.y = -0.195; plug.add(strain);
+let cable = null;
+function updateCable(plugY) {
+  plug.position.set(0, -DH / 2 - 0.005 + plugY, 0);
+  device.updateMatrixWorld(true);
+  const p0 = new THREE.Vector3(0, -DH / 2 - 0.24 + plugY, 0).applyMatrix4(device.matrixWorld);
+  const down = new THREE.Vector3(0, -1, 0).transformDirection(device.matrixWorld);
+  const p1 = p0.clone().addScaledVector(down, 0.35);
+  const p2 = new THREE.Vector3(p0.x * 0.4 + 0.25, p0.y - 1.1, p0.z - 0.35);
+  const p3 = new THREE.Vector3(0.55, p0.y - 3.2, -0.9);
+  const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3], false, 'centripetal');
+  if (cable) { cable.geometry.dispose(); scene.remove(cable); }
+  cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.027, 14, false), rubber);
+  scene.add(cable);
+}
+
+/* ───────────────────────── screen drawing ───────────────────────── */
+const SW = DISP.w, SH = DISP.h, ML = 46, MR = SW - 50;
+function font(ctx, w, size, fam = 'Plex Mono', spacing = 0) { ctx.font = `${w} ${size}px "${fam}"`; ctx.letterSpacing = spacing + 'px'; }
+function type(str, p) { const n = Math.floor(str.length * clamp(p)); return str.slice(0, n); }
+function txt(ctx, s, x, y, col = WHITE, align = 'left') { ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(s, x, y); }
+
+function drawHeader(ctx, t, label = 'S-0247', tag = 'Loam', right = 'SCAN', a = 1) {
+  ctx.globalAlpha = a;
+  font(ctx, 400, 27, 'Plex Mono', 1);
+  txt(ctx, label, ML, 82);
+  const lw = ctx.measureText(label + ' ').width;
+  txt(ctx, tag, ML + lw, 82, ACC);
+  font(ctx, 500, 22, 'Plex Mono', 1.5);
+  txt(ctx, right, MR, 80, WHITE, 'right');
+  const rw = ctx.measureText(right).width;
+  ctx.fillStyle = ACC; ctx.globalAlpha = a * (0.55 + 0.45 * Math.round((Math.sin(t * 6) + 1) / 2));
+  ctx.beginPath(); ctx.arc(MR - rw - 18, 72, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function bar(ctx, x, y, w, h, col = WHITE) { ctx.fillStyle = col; ctx.fillRect(x, y, Math.max(0, w), h); }
+
+// the full results dashboard (matches the Figma screen), each part driven by a 0..1 reveal
+function drawDashboard(ctx, t, R) {
+  drawHeader(ctx, t, 'S-0247', type('Loam', R.head * 1.4), 'SCAN', R.head);
+  // pH big number
+  if (R.ph > 0) {
+    const v = lerp(0, 6.42, eO5(R.ph));
+    const s = v.toFixed(2); const [ip, fp] = s.split('.');
+    font(ctx, 200, 236, 'Inter X', -6);
+    ctx.globalAlpha = clamp(R.ph * 4);
+    txt(ctx, ip, ML - 6, 318);
+    const iw = ctx.measureText(ip).width;
+    bar(ctx, ML - 6 + iw + 8, 286, 26, 26, ACC);
+    txt(ctx, fp, ML - 6 + iw + 46, 318);
+    font(ctx, 500, 26, 'Plex Mono', 1); txt(ctx, 'pH', MR, 290, WHITE, 'right');
+    font(ctx, 400, 21, 'Plex Mono', 1.5); txt(ctx, type('SLIGHTLY ACIDIC', prog(R.ph, 0.55, 1)), ML, 356, ACC);
+    ctx.globalAlpha = 1;
+  }
+  // sliders
+  const slider = (y, label, val, valStr, p) => {
+    if (p <= 0) return;
+    ctx.globalAlpha = clamp(p * 3);
+    font(ctx, 500, 20, 'Plex Mono', 1.5); txt(ctx, label, ML, y);
+    font(ctx, 400, 21, 'Plex Mono', 0.5); txt(ctx, valStr(eO(p)), MR, y, WHITE, 'right');
+    const L = (MR - ML) * eO(clamp(p * 1.6));
+    bar(ctx, ML, y + 22, L, 2.5, ACC);
+    const kx = ML + (MR - ML) * val * eO(p);
+    ctx.fillStyle = '#e9e9e6'; ctx.beginPath(); ctx.arc(kx, y + 23, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+  slider(410, 'MOIST', 0.42, e => `${Math.round(32 * e)}%`, R.moist);
+  slider(482, 'TEMP', 0.64, e => `${Math.round(21 * e)}°C`, R.temp);
+  // NPK
+  const nx = 108;
+  const npk = (y, label, w1, w2, p) => {
+    if (p <= 0) return;
+    ctx.globalAlpha = clamp(p * 4);
+    font(ctx, 500, 21, 'Plex Mono', 1); txt(ctx, label, ML, y + 8);
+    const e = eO(p);
+    bar(ctx, nx, y - 6, w1 * e, 6); bar(ctx, nx, y + 6, w2 * e, 3);
+    bar(ctx, 682, y - 12, 3, 26, ACC);
+    ctx.globalAlpha = 1;
+  };
+  npk(572, 'N', 306, 290, R.n);
+  npk(626, 'P', 122, 110, R.p);
+  if (R.scale > 0) {
+    ctx.globalAlpha = R.scale;
+    for (let i = 0; i < 25; i++) {
+      const x = nx + i * ((690 - nx) / 24);
+      if (i / 24 > R.scale) break;
+      bar(ctx, x, 668, 3, 3, i === 12 ? ACC : 'rgba(240,240,238,0.6)');
+      bar(ctx, x, 708, 3, 3, i === 12 ? ACC : 'rgba(240,240,238,0.6)');
+    }
+    bar(ctx, nx + 12 * ((690 - nx) / 24), 658, 3, 22, ACC);
+    bar(ctx, nx + 12 * ((690 - nx) / 24), 700, 3, 22, ACC);
+    font(ctx, 400, 15, 'Plex Mono', 1.5);
+    txt(ctx, 'LOW', nx, 693, ACC); txt(ctx, 'OPT', nx + 12 * ((690 - nx) / 24), 693, ACC, 'center'); txt(ctx, 'HIGH', 664, 693, ACC, 'right');
+    ctx.globalAlpha = 1;
+  }
+  npk(754, 'K', 470, 440, R.k);
+  if (R.note > 0) {
+    font(ctx, 500, 20, 'Plex Mono', 1); txt(ctx, 'NOTE', ML, 830);
+    font(ctx, 400, 20, 'Plex Mono', 0.3); txt(ctx, type('P low — add P₂O₅ 25 kg/ha', R.note), ML + 82, 830, ACC);
+  }
+  if (R.foot > 0) {
+    font(ctx, 400, 31, 'Plex Mono', 0.5);
+    const f1 = '0247_FIELD-B', f2 = '.csv', full = f1 + f2, shown = type(full, R.foot);
+    txt(ctx, shown.slice(0, f1.length), ML, 932);
+    txt(ctx, shown.slice(f1.length), ML + ctx.measureText(f1).width, 932, ACC);
+    ctx.globalAlpha = clamp(R.foot * 2 - 1);
+    drawIcons(ctx);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawIcons(ctx) {
+  ctx.strokeStyle = WHITE; ctx.fillStyle = WHITE; ctx.lineWidth = 2.4;
+  // battery
+  ctx.strokeRect(574, 906, 15, 27); ctx.fillRect(578, 902, 7, 4); ctx.fillRect(577, 914, 9, 16);
+  // pin
+  ctx.beginPath(); ctx.arc(632, 914, 10, Math.PI * 0.85, Math.PI * 2.15); ctx.lineTo(632, 934); ctx.closePath(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(632, 914, 3.5, 0, Math.PI * 2); ctx.stroke();
+  // gear
+  ctx.save(); ctx.translate(688, 918);
+  ctx.beginPath(); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, r = i % 2 ? 13 : 10; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+}
+
+function scanlines(ctx, a = 0.06) { ctx.fillStyle = `rgba(0,0,0,${a})`; for (let y = 0; y < SH; y += 4) ctx.fillRect(0, y, SW, 2); }
+
+function drawScreen(t) {
+  const ctx = sctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, SW, SH);
+  ctx.textBaseline = 'alphabetic';
+  let on = 1;
+
+  if (t < 3.0) { return 0; }                                   // screen off
+  if (t < 3.55) {                                               // CRT power-on
+    const p = prog(t, 3.0, 3.55);
+    const lineW = SW * eO(clamp(p * 2.2)), hgt = p < 0.45 ? 3 : lerp(3, SH, eO((p - 0.45) / 0.55));
+    ctx.fillStyle = '#fff'; ctx.globalAlpha = 1 - clamp((p - 0.6) / 0.4) * 0.92;
+    ctx.fillRect((SW - lineW) / 2, (SH - hgt) / 2, lineW, hgt); ctx.globalAlpha = 1;
+    return 1;
+  }
+  if (t < 6.2) {                                                // boot
+    const p = prog(t, 3.55, 6.2);
+    const a = clamp(prog(t, 3.6, 4.0)) * (1 - prog(t, 5.95, 6.2));
+    ctx.globalAlpha = a;
+    const mw = 300, mh = mw * 95 / 171, my = 300 + (1 - eO(prog(t, 3.6, 4.3))) * 30;
+    ctx.drawImage(markImg, (SW - mw) / 2, my, mw, mh);
+    font(ctx, 400, 50, 'Newsreader', 0); txt(ctx, type('Seed Soil', prog(t, 4.1, 4.7)), SW / 2, my + mh + 100, WHITE, 'center');
+    font(ctx, 400, 19, 'Plex Mono', 3); txt(ctx, 'FIELD SOIL ANALYSER · 1', SW / 2, my + mh + 146, DIM, 'center');
+    // loading bar
+    const lp = eIO(prog(t, 4.4, 5.85));
+    bar(ctx, 150, 760, SW - 300, 2, 'rgba(240,240,238,0.18)'); bar(ctx, 150, 760, (SW - 300) * lp, 2, ACC);
+    font(ctx, 400, 17, 'Plex Mono', 2);
+    const msgs = ['WAKING PROBES', 'CALIBRATING NIR SENSOR', 'CHECKING ELECTRODES', 'READY'];
+    txt(ctx, msgs[Math.min(3, Math.floor(lp * 3.999))], 150, 800, DIM);
+    txt(ctx, `${Math.round(lp * 100)}%`, SW - 150, 800, DIM, 'right');
+    ctx.globalAlpha = 1; scanlines(ctx); return 1;
+  }
+  if (t < 9.6) {                                                // insert sample
+    const a = prog(t, 6.2, 6.5) * (1 - prog(t, 9.35, 9.6));
+    ctx.globalAlpha = a;
+    drawHeader(ctx, t, 'S-0247', '—', 'READY');
+    font(ctx, 500, 19, 'Plex Mono', 3); txt(ctx, 'STEP 01 / 03', ML, 230, ACC);
+    font(ctx, 400, 88, 'Newsreader', -1);
+    const l1 = 'Add soil', l2 = 'to the', l3 = 'chamber.';
+    const tp = prog(t, 6.35, 7.4) * (l1.length + l2.length + l3.length);
+    txt(ctx, l1.slice(0, tp), ML, 340); txt(ctx, l2.slice(0, tp - l1.length), ML, 434);
+    font(ctx, 'italic 400', 88, 'Newsreader', -1); txt(ctx, l3.slice(0, tp - l1.length - l2.length), ML, 528, ACC);
+    font(ctx, 400, 20, 'Plex Mono', 0.5);
+    txt(ctx, 'Fill to the 20 g line, then close', ML, 610, DIM);
+    txt(ctx, 'the lid. Analysis starts itself.', ML, 640, DIM);
+    // animated arrow pointing towards the chamber (right/down)
+    const fillP = prog(t, 7.6, 9.2);
+    const bob = Math.sin(t * 5) * 10;
+    ctx.strokeStyle = ACC; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(MR - 150 + bob, 860 + bob * 0.6); ctx.lineTo(MR - 20 + bob, 900 + bob * 0.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(MR - 48 + bob, 870 + bob * 0.6); ctx.lineTo(MR - 20 + bob, 900 + bob * 0.6); ctx.lineTo(MR - 58 + bob, 914 + bob * 0.6); ctx.stroke();
+    // fill gauge
+    font(ctx, 500, 19, 'Plex Mono', 2); txt(ctx, 'SAMPLE', ML, 760, WHITE);
+    txt(ctx, `${(18.4 * eO(fillP)).toFixed(1)} g`, ML + 330, 760, ACC, 'right');
+    for (let i = 0; i < 20; i++) bar(ctx, ML + i * 16.5, 782, 11, 24, i / 20 < eO(fillP) ? ACC : 'rgba(240,240,238,0.14)');
+    ctx.globalAlpha = 1; scanlines(ctx); return 1;
+  }
+  if (t < 14.6) {                                               // analysing
+    const a = prog(t, 9.6, 9.9) * (1 - prog(t, 14.35, 14.6));
+    ctx.globalAlpha = a;
+    drawHeader(ctx, t, 'S-0247', 'sample in', 'SCAN');
+    font(ctx, 500, 19, 'Plex Mono', 3); txt(ctx, 'STEP 02 / 03 · ANALYSING', ML, 150, ACC);
+    // spectrum
+    const p = prog(t, 9.8, 14.0);
+    const top = 190, h = 300, base = top + h;
+    ctx.strokeStyle = 'rgba(240,240,238,0.12)'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) { ctx.beginPath(); ctx.moveTo(ML, top + i * h / 4); ctx.lineTo(MR, top + i * h / 4); ctx.stroke(); }
+    const N = 64, bw = (MR - ML) / N;
+    for (let i = 0; i < N; i++) {
+      const x = i / N;
+      const shape = 0.35 + 0.4 * Math.exp(-Math.pow((x - 0.3) / 0.12, 2)) + 0.3 * Math.exp(-Math.pow((x - 0.72) / 0.08, 2)) - 0.18 * Math.exp(-Math.pow((x - 0.52) / 0.05, 2));
+      const live = 0.12 * Math.sin(t * 9 + i * 0.7) * (1 - p) + 0.06 * Math.sin(t * 4.3 + i * 1.9) * (1 - p);
+      const v = clamp(shape * eO(clamp(p * 3 - x * 0.8)) + live * clamp(p * 4));
+      const sweep = Math.abs(x - ((t * 0.55) % 1)) < 0.03;
+      bar(ctx, ML + i * bw + 1, base - v * h, bw - 3, v * h, sweep ? ACC : 'rgba(240,240,238,0.85)');
+    }
+    const sx = ML + ((t * 0.55) % 1) * (MR - ML);
+    bar(ctx, sx, top - 10, 2, h + 20, ACC);
+    font(ctx, 400, 15, 'Plex Mono', 1.5);
+    txt(ctx, '900 nm', ML, base + 30, DIM); txt(ctx, 'NIR SPECTRUM', SW / 2, base + 30, DIM, 'center'); txt(ctx, '1700 nm', MR, base + 30, DIM, 'right');
+    // sensor checklist
+    const items = ['MOISTURE', 'TEMPERATURE', 'pH ELECTRODE', 'NITROGEN · N', 'PHOSPHORUS · P', 'POTASSIUM · K'];
+    items.forEach((s, i) => {
+      const st = 10.2 + i * 0.55, done = t > st + 0.55, y = 600 + i * 46;
+      if (t < st) return;
+      ctx.globalAlpha = a * clamp((t - st) / 0.2);
+      font(ctx, 400, 21, 'Plex Mono', 1.5); txt(ctx, s, ML, y, done ? WHITE : DIM);
+      font(ctx, 500, 21, 'Plex Mono', 1);
+      if (done) txt(ctx, 'OK', MR, y, ACC, 'right');
+      else txt(ctx, '·'.repeat(1 + Math.floor((t * 8) % 3)), MR, y, DIM, 'right');
+    });
+    ctx.globalAlpha = a;
+    bar(ctx, ML, 900, MR - ML, 2, 'rgba(240,240,238,0.18)'); bar(ctx, ML, 900, (MR - ML) * eIO(p), 2, ACC);
+    font(ctx, 400, 19, 'Plex Mono', 2); txt(ctx, `${Math.round(eIO(p) * 100)}%`, MR, 940, WHITE, 'right'); txt(ctx, 'READING SAMPLE', ML, 940, DIM);
+    ctx.globalAlpha = 1; scanlines(ctx); return 1;
+  }
+  if (t < 33.0) {                                               // results dashboard
+    const R = {
+      head: prog(t, 14.6, 15.0), ph: prog(t, 14.9, 16.9),
+      moist: prog(t, 17.3, 18.6), temp: prog(t, 18.4, 19.7),
+      n: prog(t, 20.2, 21.2), p: prog(t, 20.6, 21.6), scale: prog(t, 21.0, 22.0), k: prog(t, 21.4, 22.4),
+      note: prog(t, 22.8, 24.0), foot: prog(t, 24.2, 25.4),
+    };
+    const out = prog(t, 32.7, 33.0);
+    ctx.globalAlpha = 1 - out;
+    drawDashboard(ctx, t, R);
+    // "saved" toast
+    const sv = prog(t, 25.5, 25.8) * (1 - prog(t, 27.2, 27.5));
+    if (sv > 0) {
+      ctx.globalAlpha = sv; ctx.fillStyle = ACC; const y = -60 + eO(sv) * 96;
+      ctx.fillRect(0, y, SW, 64);
+      font(ctx, 500, 21, 'Plex Mono', 2.5); txt(ctx, 'SAVED 0247_FIELD-B · SYNCING', SW / 2 + 18, y + 40, '#111', 'center');
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(96, y + 32); ctx.lineTo(104, y + 40); ctx.lineTo(118, y + 24); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; scanlines(ctx, 0.04); return 1;
+  }
+  if (t < 36.4) {                                               // synced to app
+    const a = prog(t, 33.0, 33.35) * (1 - prog(t, 36.1, 36.4));
+    ctx.globalAlpha = a;
+    drawHeader(ctx, t, 'SEED FIELD', 'sync', 'LIVE');
+    font(ctx, 500, 19, 'Plex Mono', 3); txt(ctx, 'STEP 03 / 03', ML, 230, ACC);
+    font(ctx, 400, 78, 'Newsreader', -1); txt(ctx, 'Report sent', ML, 320);
+    font(ctx, 'italic 400', 78, 'Newsreader', -1); txt(ctx, 'to the field.', ML, 404, ACC);
+    const rows = [['FIELD-A', '6.81', 'OPT', '#9DBF6A'], ['FIELD-B', '6.42', 'P LOW', ACC], ['FIELD-C', '7.05', 'OPT', '#9DBF6A']];
+    rows.forEach((r, i) => {
+      const st = 33.6 + i * 0.35; if (t < st) return;
+      const e = eO(prog(t, st, st + 0.4)); const y = 520 + i * 96;
+      ctx.globalAlpha = a * e;
+      bar(ctx, ML, y - 46, MR - ML, 1.5, 'rgba(240,240,238,0.2)');
+      font(ctx, 400, 26, 'Plex Mono', 1); txt(ctx, r[0], ML + (1 - e) * 30, y);
+      font(ctx, 300, 40, 'Inter X', 0); txt(ctx, r[1], ML + 330, y + 4);
+      font(ctx, 400, 13, 'Plex Mono', 2); txt(ctx, 'pH', ML + 412, y + 4, DIM);
+      ctx.fillStyle = r[3]; ctx.beginPath(); ctx.arc(MR - 12, y - 9, 8, 0, Math.PI * 2); ctx.fill();
+      font(ctx, 500, 18, 'Plex Mono', 2); txt(ctx, r[2], MR - 34, y, r[3], 'right');
+    });
+    ctx.globalAlpha = a;
+    bar(ctx, ML, 762, MR - ML, 1.5, 'rgba(240,240,238,0.2)');
+    font(ctx, 400, 20, 'Plex Mono', 1); txt(ctx, '3 samples · 12 Mar · 09:41', ML, 820, DIM);
+    drawIcons(ctx);
+    font(ctx, 400, 31, 'Plex Mono', 0.5); txt(ctx, 'seed.field', ML, 932);
+    ctx.globalAlpha = 1; scanlines(ctx); return 1;
+  }
+  {                                                             // end card
+    const a = prog(t, 36.4, 36.8);
+    ctx.globalAlpha = a;
+    const lw = 520, lh = lw * logoImg.height / logoImg.width;
+    const y = 330 - eO(prog(t, 36.4, 37.4)) * 20;
+    ctx.drawImage(logoImg, (SW - lw) / 2, y, lw, lh);
+    ctx.globalAlpha = a * prog(t, 37.2, 37.8);
+    font(ctx, 'italic 400', 54, 'Newsreader', 0); txt(ctx, 'From seed', SW / 2, y + lh + 120, WHITE, 'center');
+    txt(ctx, 'to signal.', SW / 2, y + lh + 184, ACC, 'center');
+    ctx.globalAlpha = a * prog(t, 37.8, 38.4);
+    font(ctx, 400, 19, 'Plex Mono', 4); txt(ctx, 'SEED SOIL · 1', SW / 2, 880, DIM, 'center');
+    ctx.globalAlpha = 1; scanlines(ctx); return 1;
+  }
+}
+
+/* ───────────────────────── soil chamber ───────────────────────── */
+const soilSrc = document.createElement('canvas'); soilSrc.width = WIN.w; soilSrc.height = WIN.h;
+soilSrc.getContext('2d').drawImage(faces.front, WIN.x, WIN.y, WIN.w, WIN.h, 0, 0, WIN.w, WIN.h);
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function drawChamber(ctx, t) {
+  const fill = eIO(prog(t, 7.6, 9.2));
+  ctx.save(); rr(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
+  const g = ctx.createLinearGradient(0, WIN.y, 0, WIN.y + WIN.h);
+  g.addColorStop(0, '#2b2b2c'); g.addColorStop(1, '#1d1c1c');
+  ctx.fillStyle = g; ctx.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  // soil body rises from below (the Figma soil, shifted)
+  const off = (1 - fill) * (WIN.h * 0.72);
+  if (fill > 0) ctx.drawImage(soilSrc, 0, 70, WIN.w, WIN.h - 70, WIN.x, WIN.y + 70 + off, WIN.w, WIN.h - 70);
+  // falling grains while filling
+  if (t > 7.4 && t < 9.5) {
+    for (let i = 0; i < 46; i++) {
+      const ph = (t * 1.6 + hash(i)) % 1, x = WIN.x + 30 + hash(i + 9) * (WIN.w - 60) + Math.sin(i + t * 3) * 6;
+      const surf = WIN.y + 70 + off + 30;
+      const y = WIN.y - 10 + ph * (surf - WIN.y + 10);
+      const s = 2 + hash(i + 3) * 4;
+      ctx.fillStyle = hash(i + 5) > 0.7 ? '#b9a48c' : '#6b4630';
+      ctx.globalAlpha = (1 - prog(t, 9.0, 9.5));
+      ctx.beginPath(); ctx.ellipse(x, y, s, s * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // glass streak
+  const sg = ctx.createLinearGradient(WIN.x, WIN.y + 160, WIN.x + WIN.w, WIN.y + 40);
+  sg.addColorStop(0.45, 'rgba(255,255,255,0)'); sg.addColorStop(0.55, 'rgba(255,255,255,0.13)'); sg.addColorStop(0.62, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sg; ctx.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  // fill-level ticks
+  ctx.fillStyle = 'rgba(235,235,230,0.75)';
+  for (let i = 0; i < 9; i++) ctx.fillRect(WIN.x + 12, WIN.y + 55 + i * 24, i % 2 ? 9 : 16, 2);
+  // detection glow when full
+  const glow = prog(t, 9.1, 9.4) * (1 - prog(t, 10.6, 11.4));
+  if (glow > 0) { ctx.strokeStyle = `rgba(232,74,30,${glow})`; ctx.lineWidth = 8; rr(ctx, WIN.x + 3, WIN.y + 3, WIN.w - 6, WIN.h - 6, WIN.r); ctx.stroke(); }
+  ctx.restore();
+  return glow;
+}
+
+// scanning light inside the chamber during analysis
+function chamberScan(ctx, t) {
+  const a = prog(t, 10.0, 10.4) * (1 - prog(t, 13.8, 14.4));
+  if (a <= 0) return;
+  ctx.save(); rr(ctx, WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
+  const y = WIN.y + 60 + ((Math.sin(t * 3.2) + 1) / 2) * (WIN.h - 90);
+  const g = ctx.createLinearGradient(0, y - 30, 0, y + 30);
+  g.addColorStop(0, 'rgba(232,74,30,0)'); g.addColorStop(0.5, `rgba(255,110,60,${0.85 * a})`); g.addColorStop(1, 'rgba(232,74,30,0)');
+  ctx.fillStyle = g; ctx.fillRect(WIN.x, y - 30, WIN.w, 60);
+  ctx.restore();
+}
+
+/* ───────────────────────── compose front face ───────────────────────── */
+const fctx = frontMap.c.getContext('2d');
+const ectx = frontEmi.getContext('2d');
+function composeFront(t) {
+  fctx.drawImage(faces.front, 0, 0);
+  const on = drawScreen(t);
+  // display (with a touch of falloff toward the edges)
+  fctx.drawImage(screen, DISP.x, DISP.y);
+  const glow = drawChamber(fctx, t);
+  chamberScan(fctx, t);
+  ectx.fillStyle = '#000'; ectx.fillRect(0, 0, FACE.w, FACE.h);
+  if (on) { ectx.globalAlpha = 0.92; ectx.drawImage(screen, DISP.x, DISP.y); ectx.globalAlpha = 1; }
+  if (glow > 0 || (t > 10 && t < 14.4)) { ectx.save(); ectx.globalAlpha = 0.9; ectx.drawImage(frontMap.c, WIN.x, WIN.y, WIN.w, WIN.h, WIN.x, WIN.y, WIN.w, WIN.h); ectx.restore(); }
+  frontMap.tex.needsUpdate = true; frontEmiTex.needsUpdate = true;
+}
+
+/* ───────────────────────── choreography ───────────────────────── */
+// device local points of interest (front-face px → local)
+const fpt = (px, py) => new THREE.Vector3((px - FACE.w / 2) * PX, (FACE.h / 2 - py) * PX, DD / 2);
+const P_CENTER = new THREE.Vector3(0, -0.06, 0);
+const P_PH = fpt(420, 420), P_SLIDERS = fpt(500, 650), P_NPK = fpt(480, 880), P_FOOT = fpt(560, 1030), P_CHAMBER = fpt(1000, 1000);
+
+// device pose: [t, rx, ry, rz, x, y, z]
+const B = [0.3, -0.56, 0.085];   // resting three-quarter pose: pitch, yaw, roll
+const POSE = [
+  [0.0, 1.1, -4.2, -0.8, -1.3, -2.8, -0.6],
+  K([1.7, B[0], B[1], B[2], 0.0, 0.0, 0.0], eO5),
+  [6.0, B[0], B[1], B[2], 0, 0, 0],
+  [7.4, 0.24, -0.4, 0.05, 0, 0, 0],
+  [8.4, 0.2, -0.28, 0.04, 0, 0, 0],
+  [9.6, 0.2, -0.28, 0.04, 0, 0, 0],
+  [10.6, B[0], B[1], B[2], 0, 0, 0],
+  [14.5, 0.26, -0.48, 0.07, 0, 0, 0],
+  [17.0, 0.16, -0.24, 0.03, 0, 0, 0],
+  [24.0, 0.18, -0.3, 0.04, 0, 0, 0],
+  [26.8, B[0], B[1], B[2], 0, 0, 0],
+  K([28.7, 0.36, B[1] + Math.PI - 0.3, -0.06, 0, 0, 0], eIO),      // back (orange panel), left side in view
+  [29.9, 0.3, B[1] + Math.PI + 0.02, -0.03, 0, 0, 0],
+  K([31.4, 0.05, B[1] + Math.PI * 1.5 + 0.12, 0.0, 0, 0, 0], eIO),   // right side (controls)
+  K([32.9, B[0], B[1] + Math.PI * 2, B[2], 0, 0, 0], eIO),            // home
+  [36.2, 0.26, B[1] - 0.06 + Math.PI * 2, 0.07, 0, 0, 0],
+  [39.0, 0.2, -0.26 + Math.PI * 2, 0.03, 0, 0.05, 0],
+  [40.0, 0.2, -0.24 + Math.PI * 2, 0.03, 0, 0.05, 0],
+];
+// camera: [t, focusMix(0 center..1 poi), dist, poiIndex]
+const POIS = [P_CENTER, P_CHAMBER, P_PH, P_SLIDERS, P_NPK, P_FOOT];
+const CAM = [
+  // t, dist, poi weights (center, chamber, ph, sliders, npk, foot)
+  [0.0, 6.4, 1, 0, 0, 0, 0, 0],
+  [3.0, 5.9, 1, 0, 0, 0, 0, 0],
+  [6.0, 5.6, 1, 0, 0, 0, 0, 0],
+  [7.4, 5.2, 0.75, 0.25, 0, 0, 0, 0],
+  [8.4, 3.7, 0.15, 0.85, 0, 0, 0, 0],
+  [9.5, 3.5, 0.15, 0.85, 0, 0, 0, 0],
+  [10.8, 5.2, 1, 0, 0, 0, 0, 0],
+  [14.4, 5.0, 1, 0, 0, 0, 0, 0],
+  [15.4, 3.7, 0, 0, 1, 0, 0, 0],
+  [17.0, 3.6, 0, 0, 1, 0, 0, 0],
+  [18.2, 3.8, 0, 0, 0, 1, 0, 0],
+  [20.0, 3.8, 0, 0, 0, 1, 0, 0],
+  [21.0, 3.9, 0, 0, 0, 0, 1, 0],
+  [23.0, 4.0, 0, 0, 0, 0, 1, 0],
+  [24.3, 4.0, 0, 0, 0, 0, 0, 1],
+  [25.6, 4.1, 0, 0, 0, 0, 0, 1],
+  [27.0, 5.5, 1, 0, 0, 0, 0, 0],
+  [33.0, 5.4, 1, 0, 0, 0, 0, 0],
+  [36.2, 5.2, 1, 0, 0, 0, 0, 0],
+  [40.0, 5.8, 1, 0, 0, 0, 0, 0],
+];
+const CAM_DIR = new THREE.Vector3(0.0, 0.1, 1).normalize();
+
+const bctx = document.getElementById('bg').getContext('2d');
+const xctx = document.getElementById('fx').getContext('2d');
+function project(v) { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H }; }
+
+function drawBackground(t, shadowPt, scale) {
+  const g = bctx.createRadialGradient(W / 2, H * 0.42, 80, W / 2, H * 0.5, H * 0.75);
+  g.addColorStop(0, '#F1EEE8'); g.addColorStop(0.55, '#E2DED7'); g.addColorStop(1, '#C9C4BC');
+  bctx.fillStyle = g; bctx.fillRect(0, 0, W, H);
+  // big faint seed bracket watermark, like the studio backdrop in the reference
+  bctx.save(); bctx.globalAlpha = 0.05; bctx.strokeStyle = '#22201E'; bctx.lineWidth = 2;
+  bctx.beginPath(); bctx.ellipse(W / 2, H * 0.47, 430, 640, 0, 0, Math.PI * 2); bctx.stroke(); bctx.restore();
+  // soft floor shadow under the device
+  const s = clamp(scale, 0, 2);
+  bctx.save(); bctx.translate(shadowPt.x, shadowPt.y); bctx.scale(1, 0.22);
+  const sg = bctx.createRadialGradient(0, 0, 0, 0, 0, 380 * s);
+  sg.addColorStop(0, 'rgba(40,34,28,0.42)'); sg.addColorStop(1, 'rgba(40,34,28,0)');
+  bctx.fillStyle = sg; bctx.beginPath(); bctx.arc(0, 0, 380 * s, 0, Math.PI * 2); bctx.fill(); bctx.restore();
+}
+
+// FX: ring burst + sparkles (as in the reference), plus film grain & vignette
+function star(ctx, x, y, r, rot, col) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = col; ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr2 = i % 2 ? r * 0.22 : r; ctx.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+const BURSTS = [
+  { t: 2.35, poi: fpt(668, 1344 + 40), n: 10, spread: 160 },    // cable click
+  { t: 3.05, poi: fpt(509, 663), n: 14, spread: 420, ring: true }, // power-on
+  { t: 9.15, poi: P_CHAMBER.clone().add(new THREE.Vector3(0.16, -0.0, 0)), n: 12, spread: 200, ring: true, small: true },
+  { t: 25.5, poi: P_FOOT, n: 12, spread: 260 },
+  { t: 36.5, poi: fpt(509, 663), n: 16, spread: 460, ring: true },
+];
+const SPARK_COLS = ['#ffffff', '#DE6538', '#9DBF6A', '#D9C9A8'];
+function drawFX(t) {
+  xctx.clearRect(0, 0, W, H);
+  for (const b of BURSTS) {
+    const p = (t - b.t) / 1.1; if (p < 0 || p > 1) continue;
+    const c = project(device.localToWorld(b.poi.clone()));
+    if (b.ring) {
+      const rp = clamp(p / 0.5);
+      xctx.save(); xctx.translate(c.x, c.y); xctx.scale(1, 0.92);
+      xctx.strokeStyle = `rgba(255,255,255,${(1 - rp) * 0.95})`; xctx.lineWidth = 16 * (1 - rp) + 1;
+      xctx.beginPath(); xctx.arc(0, 0, (b.small ? 60 : 120) + eO(rp) * (b.small ? 160 : 330), 0, Math.PI * 2); xctx.stroke(); xctx.restore();
+    }
+    for (let i = 0; i < b.n; i++) {
+      const a = hash(i + b.t) * Math.PI * 2, d = b.spread * (0.35 + 0.65 * hash(i * 3 + b.t)) * eO(p);
+      const life = clamp(1 - Math.abs(p - 0.4 - hash(i) * 0.2) / 0.5);
+      const r = (6 + hash(i * 7 + b.t) * 14) * life * (b.small ? 0.8 : 1);
+      if (r > 0.3) star(xctx, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d * 0.9, r, p * 2 + i, SPARK_COLS[i % 4]);
+    }
+  }
+  // vignette
+  const v = xctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.72);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(30,24,18,0.22)');
+  xctx.fillStyle = v; xctx.fillRect(0, 0, W, H);
+  // grain
+  const seed = Math.floor(t * FPS);
+  xctx.globalAlpha = 0.035;
+  for (let i = 0; i < 1400; i++) { const x = hash(i + seed * 13.1) * W, y = hash(i * 2.3 + seed * 7.7) * H; xctx.fillStyle = i % 2 ? '#000' : '#fff'; xctx.fillRect(x, y, 2, 2); }
+  xctx.globalAlpha = 1;
+  // fade in / out
+  const f = Math.max(1 - prog(t, 0, 0.5), prog(t, 39.4, 40));
+  if (f > 0) { xctx.fillStyle = `rgba(236,233,228,${f})`; xctx.fillRect(0, 0, W, H); }
+}
+
+/* ───────────────────────── frame ───────────────────────── */
+const tmpV = new THREE.Vector3();
+function renderAt(t) {
+  const [rx, ry, rz, x, y, z] = track(POSE, t);
+  const sway = clamp(t / 2) ;
+  // XYZ order: yaw happens in the device's frame, the pitch then tips it toward camera in world space
+  device.rotation.set(rx + Math.sin(t * 0.8) * 0.018 * sway, ry + Math.sin(t * 0.55) * 0.035 * sway, rz + Math.sin(t * 0.7 + 1) * 0.01 * sway, 'XYZ');
+  device.position.set(x, y + Math.sin(t * 1.1) * 0.025 * sway + 0.12, z);
+  device.updateMatrixWorld(true);
+
+  // cable: slides in from below and clicks at 2.35s
+  const plugIn = eO5(prog(t, 1.6, 2.35));
+  updateCable(lerp(-0.9, 0, plugIn));
+  plug.visible = cable.visible = t > 1.4;
+
+  // camera
+  const c = track(CAM, t);
+  const dist = c[0];
+  const focus = new THREE.Vector3();
+  for (let i = 0; i < POIS.length; i++) focus.addScaledVector(device.localToWorld(POIS[i].clone()), c[1 + i]);
+  const camDir = CAM_DIR.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(t * 0.21) * 0.05);
+  camera.position.copy(focus).addScaledVector(camDir, dist);
+  camera.lookAt(focus);
+  camera.updateMatrixWorld(true);
+
+  composeFront(t);
+  const center = device.localToWorld(new THREE.Vector3(0, 0, 0));
+  const floor = project(new THREE.Vector3(center.x, center.y - 1.55, center.z));
+  drawBackground(t, floor, 5.4 / dist);
+  renderer.render(scene, camera);
+  drawFX(t);
+}
+
+// motion blur: average sub-frames across a 180° shutter on the fast moves
+const outC = document.getElementById('out'), octx = outC.getContext('2d');
+const BLUR = [[0, 2.0], [26.9, 33.1]];
+function renderFrame(i) {
+  const t = i / FPS;
+  const fast = BLUR.some(([a, b]) => t >= a && t <= b);
+  if (!fast) { outC.style.display = 'none'; renderAt(t); return; }
+  const n = 6;
+  for (let k = 0; k < n; k++) {
+    renderAt(t + (k / (n - 1) - 0.5) * (0.5 / FPS));
+    const tmp = layerTmp();
+    for (const id of ['bg', 'gl', 'fx']) tmp.ctx.drawImage(document.getElementById(id), 0, 0);
+    octx.globalAlpha = 1 / (k + 1);        // running average
+    octx.drawImage(tmp.c, 0, 0);
+  }
+  octx.globalAlpha = 1; outC.style.display = 'block';
+}
+let _tmp = null;
+function layerTmp() { if (!_tmp) { const c = document.createElement('canvas'); c.width = W; c.height = H; _tmp = { c, ctx: c.getContext('2d') }; } return _tmp; }
+window.SEED = { FPS, DURATION, frames: FPS * DURATION, renderAt, renderFrame };
+const q = new URLSearchParams(location.search);
+if (q.has('t')) renderAt(parseFloat(q.get('t')));
+else if (q.has('play')) { const t0 = performance.now(); const loop = () => { renderAt(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; loop(); }
+else renderAt(20);
+window.READY = true;
+</script>
+</body>
+</html>
