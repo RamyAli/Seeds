@@ -47,3 +47,42 @@ node render.js video_silent.mp4        # needs the local server above and Playwr
 python3 soundtrack.py soundtrack.wav
 ffmpeg -i video_silent.mp4 -i soundtrack.wav -c:v copy -c:a aac -b:a 192k -shortest seed-soil-motion.mp4
 ```
+
+---
+
+# Seed Soil · 1 — inside (19:6 component film)
+
+A 24-second ultra-wide (2280 × 720, 19:6) exploded-view film for a website section. It loops
+seamlessly: the last frame flows into the first.
+
+**Outputs**
+- `seed-soil-inside.mp4`: with soundtrack (H.264 + AAC)
+- `seed-soil-inside-web.mp4`: muted, smaller file for an autoplay background loop
+  (`<video autoplay muted loop playsinline>`)
+
+| Time | What happens |
+| --- | --- |
+| 0 – 2 s | Intact device on the left, headline "Eight parts. One honest reading." on the right |
+| 2 – 4.4 s | Scan line sweeps across; the shell turns to glass and the internals show through |
+| 4 – 5 s | NIR emitters around the soil chamber light up |
+| 5 – 8 s | The device explodes into a line-up across the wide frame |
+| 7.4 – 9 s | A second sweep turns the shells solid again |
+| 9 – 16 s | Close-up glide along the line-up, one callout per part |
+| 16.8 – 18.6 s | Hero shot: the whole line-up with all eight callouts |
+| 18.6 – 21 s | Reassembles and snaps shut |
+| 21 – 24 s | Headline returns (loop point) |
+
+**Parts and callouts** (the internals are a design concept; check names and specs before publishing):
+01 Cover glass + bezel · 02 Display · 03 Main board · 04 pH + EC electrodes · 05 Soil chamber ·
+06 NIR spectral sensor · 07 Battery · 08 Unibody housing.
+Edit the `LABELS` array in `inside.html` to change wording.
+
+The outside of the device (housing, bezel, back panel, display) comes from the Figma views. The internals
+are modelled in code: the board, chips and battery label are drawn on canvases, and the soil is 2,600
+instanced grains.
+
+```bash
+node render.js inside_silent.mp4 inside.html 2280 720
+python3 soundtrack_inside.py inside.wav
+ffmpeg -i inside_silent.mp4 -i inside.wav -c:v copy -c:a aac -b:a 192k -shortest seed-soil-inside.mp4
+```

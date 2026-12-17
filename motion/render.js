@@ -3,9 +3,9 @@ const { spawn } = require('child_process');
 (async () => {
   const out = process.argv[2];
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  const page = await browser.newPage({ viewport: { width: +(process.argv[4] || 1080), height: +(process.argv[5] || 1920) } });
   page.on('pageerror', e => console.log('pageerror:', e.message));
-  await page.goto('http://localhost:8765/motion/index.html?t=0');
+  await page.goto('http://localhost:8765/motion/' + (process.argv[3] || 'index.html') + '?t=0');
   await page.waitForFunction(() => window.READY === true, null, { timeout: 120000 });
   const frames = await page.evaluate(() => window.SEED.frames);
   const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'png', '-i', '-',
